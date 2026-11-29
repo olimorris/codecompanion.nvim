@@ -37,6 +37,24 @@ local CONSTANTS = {
   STATUS_SUCCESS = "success",
 }
 
+---Drop JSON nulls from tool arguments, as the truthy `vim.NIL` gets past a tool's `or default` fallbacks
+---@param value any
+---@return any
+local function remove_nulls(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  for key, item in pairs(value) do
+    -- Nulls inside arrays stay, as removing one leaves a hole that ends `ipairs` early
+    if item == vim.NIL and type(key) == "string" then
+      value[key] = nil
+    else
+      remove_nulls(item)
+    end
+  end
+  return value
+end
+
 ---@class CodeCompanion.Tools
 local Tools = {}
 
@@ -137,8 +155,10 @@ function Tools:_resolve_and_prepare_tool(tool)
       end
 
       args = decoded
+    else
+      args = vim.deepcopy(args)
     end
-    prepared_tool.args = args
+    prepared_tool.args = remove_nulls(args)
   end
 
   -- Merge options

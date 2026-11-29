@@ -191,6 +191,45 @@ T["Tools"][":execute"]["empty response from the LLM"] = function()
   h.eq("The weather in London, UK is 15° celsius", output)
 end
 
+T["Tools"][":execute"]["null arguments in a JSON STRING fall back to the tool's defaults"] = function()
+  child.lua([[
+    local tools = {
+      {
+        id = 1,
+        type = "function",
+        ["function"] = {
+          name = "weather_with_default",
+          arguments = '{"location": "Paris, France", "units": null}',
+        },
+      },
+    }
+
+    _G.tools:execute(_G.chat, tools)
+  ]])
+
+  h.eq("The weather in Paris, France is 15° celsius", child.lua_get([[_G.weather_output]]))
+end
+
+T["Tools"][":execute"]["null arguments in a decoded TABLE fall back to the tool's defaults"] = function()
+  child.lua([[
+    _G.tool_calls = {
+      {
+        id = 1,
+        type = "function",
+        ["function"] = {
+          name = "weather_with_default",
+          arguments = { location = "Paris, France", units = vim.NIL },
+        },
+      },
+    }
+
+    _G.tools:execute(_G.chat, _G.tool_calls)
+  ]])
+
+  h.eq("The weather in Paris, France is 15° celsius", child.lua_get([[_G.weather_output]]))
+  h.eq(true, child.lua_get([[_G.tool_calls[1]["function"].arguments.units == vim.NIL]]))
+end
+
 T["Tools"][":execute"]["a malformed response from the LLM is handled"] = function()
   child.lua([[
     --require("tests.log")
