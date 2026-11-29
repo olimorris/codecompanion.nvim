@@ -37,19 +37,19 @@ local CONSTANTS = {
   STATUS_SUCCESS = "success",
 }
 
----Drop JSON nulls from tool arguments, as the truthy `vim.NIL` gets past a tool's `or default` fallbacks
+---Drop JSON nulls from tool arguments
 ---@param value any
 ---@return any
 local function remove_nulls(value)
   if type(value) ~= "table" then
     return value
   end
-  for key, item in pairs(value) do
+  for key, argument_value in pairs(value) do
     -- Nulls inside arrays stay, as removing one leaves a hole that ends `ipairs` early
-    if item == vim.NIL and type(key) == "string" then
+    if argument_value == vim.NIL and type(key) == "string" then
       value[key] = nil
     else
-      remove_nulls(item)
+      remove_nulls(argument_value)
     end
   end
   return value
@@ -158,6 +158,7 @@ function Tools:_resolve_and_prepare_tool(tool)
     else
       args = vim.deepcopy(args)
     end
+    -- `vim.NIL` is truthy, so a null would get past a tool's `or default` fallbacks
     prepared_tool.args = remove_nulls(args)
   end
 
