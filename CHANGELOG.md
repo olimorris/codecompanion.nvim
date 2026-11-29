@@ -1,5 +1,21 @@
 # Changelog
 
+## [20.4.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.3.0...v20.4.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** add `:CodeCompanionCLI Resume` ([#3536](https://github.com/olimorris/codecompanion.nvim/issues/3536)) ([1f0e1d0](https://github.com/olimorris/codecompanion.nvim/commit/1f0e1d0703c543c00f4d25d654dc325dbd675854))
+* **cli:** improve Claude Code interactions ([#3530](https://github.com/olimorris/codecompanion.nvim/issues/3530)) ([f52f9ca](https://github.com/olimorris/codecompanion.nvim/commit/f52f9cadc668620e6e95e5d5b59240535bf5474d))
+
+
+### Bug Fixes
+
+* **adapters:** preserve required tool property types in strict schemas ([#3525](https://github.com/olimorris/codecompanion.nvim/issues/3525)) ([1b9e772](https://github.com/olimorris/codecompanion.nvim/commit/1b9e772afcd1ee182bf4046abb2dea00cf37a225))
+* **cli:** reuse existing requests ([#3535](https://github.com/olimorris/codecompanion.nvim/issues/3535)) ([5a62a30](https://github.com/olimorris/codecompanion.nvim/commit/5a62a309d702aadac2144c808f8e66769db0ae21))
+* **tools:** `web_search` domains listed as empty array ([#3533](https://github.com/olimorris/codecompanion.nvim/issues/3533)) ([e262a7b](https://github.com/olimorris/codecompanion.nvim/commit/e262a7b7777cfdd09b271326198ff5bdf1a4d754))
+* **tools:** better handle `null` values ([#3537](https://github.com/olimorris/codecompanion.nvim/issues/3537)) ([1d45772](https://github.com/olimorris/codecompanion.nvim/commit/1d457728f799592fac4461b8ffd7d35126e29215))
+
 ## [20.3.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.2.0...v20.3.0) (2026-11-22)
 
 
