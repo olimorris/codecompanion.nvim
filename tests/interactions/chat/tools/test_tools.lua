@@ -191,6 +191,78 @@ T["Tools"][":execute"]["empty response from the LLM"] = function()
   h.eq("The weather in London, UK is 15° celsius", output)
 end
 
+T["Tools"][":execute"]["uses defaults for nulls in a JSON STRING"] = function()
+  child.lua([[
+    local tools = {
+      {
+        id = 1,
+        type = "function",
+        ["function"] = {
+          name = "weather_with_default",
+          arguments = '{"location": "Paris, France", "units": null}',
+        },
+      },
+    }
+
+    _G.tools:execute(_G.chat, tools)
+  ]])
+
+  h.eq("The weather in Paris, France is 15° celsius", child.lua_get([[_G.weather_output]]))
+end
+
+T["Tools"][":execute"]["uses defaults for nulls in a decoded TABLE"] = function()
+  child.lua([[
+    _G.tool_calls = {
+      {
+        id = 1,
+        type = "function",
+        ["function"] = {
+          name = "weather_with_default",
+          arguments = { location = "Paris, France", units = vim.NIL },
+        },
+      },
+    }
+
+    _G.tools:execute(_G.chat, _G.tool_calls)
+  ]])
+
+  h.eq("The weather in Paris, France is 15° celsius", child.lua_get([[_G.weather_output]]))
+  h.eq(true, child.lua_get([[_G.tool_calls[1]["function"].arguments.units == vim.NIL]]))
+end
+
+T["Tools"][":execute"]["removes nested nulls but KEEPS nulls inside arrays"] = function()
+  local result = child.lua([[
+    local arguments = {
+      questions = {
+        vim.NIL,
+        { header = "Directory", multiSelect = vim.NIL, options = { { label = "src/", description = vim.NIL } } },
+      },
+    }
+    local prepared = _G.tools:_resolve_and_prepare_tool({
+      ["function"] = { name = "weather_with_default", arguments = arguments },
+    })
+    local questions = prepared.args.questions
+
+    return {
+      count = #questions,
+      first_is_null = questions[1] == vim.NIL,
+      header = questions[2].header,
+      multi_select_removed = questions[2].multiSelect == nil,
+      description_removed = questions[2].options[1].description == nil,
+      original_untouched = arguments.questions[2].options[1].description == vim.NIL,
+    }
+  ]])
+
+  h.eq({
+    count = 2,
+    first_is_null = true,
+    header = "Directory",
+    multi_select_removed = true,
+    description_removed = true,
+    original_untouched = true,
+  }, result)
+end
+
 T["Tools"][":execute"]["a malformed response from the LLM is handled"] = function()
   child.lua([[
     --require("tests.log")
