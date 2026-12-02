@@ -8,7 +8,7 @@ local T = new_set({
     pre_case = function()
       h.child_start(child)
       child.lua([[
-        vim.env.REX_SESSION = "session:test"
+        vim.env.REX_BLOCK = "block:test"
         _G.reports = {}
         vim.api.nvim_ui_send = function(content)
           table.insert(_G.reports, content)
@@ -139,7 +139,7 @@ end
 T["Rex"]["DOES NOT report OUTSIDE of Rex"] = function()
   child.lua([[
     _G.reports = {}
-    vim.env.REX_SESSION = nil
+    vim.env.REX_BLOCK = nil
     vim.api.nvim_clear_autocmds({ group = "codecompanion.integrations.rex" })
     require("codecompanion.integrations.rex").setup()
   ]])
