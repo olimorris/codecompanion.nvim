@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 November 01
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 November 28
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*
@@ -2041,8 +2041,8 @@ behave like this:
 
   delete_file             Asks, for each file     -
 
-  create_file, edit_file  Runs                    Asks you to confirm the
-                                                  change
+  create_file, edit_file, Runs                    Asks you to confirm the
+  overwrite_file                                  change
 
   file_search,            Runs                    -
   get_changed_files,                              
@@ -2069,11 +2069,11 @@ command or file**. Approving `make format` doesn't approve `make test`.
 
 
 
-After `create_file` or `edit_file` produces a change, you're asked to confirm
-it. Small diffs are shown in the chat buffer and larger ones open in a floating
-window, which `gv` opens on demand. The same `g1` to `g4` keymaps apply, except
-that Cancel only discards this change. Always accept here means later edits
-from that tool in this chat are written without a diff.
+After `create_file`, `edit_file` or `overwrite_file` produces a change, you're
+asked to confirm it. Small diffs are shown in the chat buffer and larger ones
+open in a floating window, which `gv` opens on demand. The same `g1` to `g4`
+keymaps apply, except that Cancel only discards this change. Always accept here
+means later edits from that tool in this chat are written without a diff.
 
 These keymaps are shared across CodeCompanion and can be changed under
 `interactions.shared.keymaps`. See |codecompanion-keymaps|.
@@ -3915,6 +3915,7 @@ prompt, which replaces the default chat and tool system prompts, and contains:
 - |codecompanion--get-changed-files|
 - |codecompanion--get-diagnostics|
 - |codecompanion--grep-search|
+- |codecompanion--overwrite-file|
 - |codecompanion--read-file|
 - |codecompanion--run-command|
 
@@ -3936,6 +3937,7 @@ directory. It contains:
 - |codecompanion--file-search|
 - |codecompanion--get-changed-files|
 - |codecompanion--grep-search|
+- |codecompanion--overwrite-file|
 - |codecompanion--read-file|
 
 To use it:
@@ -4013,6 +4015,9 @@ The built-in tools work with any adapter and model that
 
   -memory                             Store and retrieve information
                                       across conversations
+
+  -overwrite-file                     Replace the whole content of a
+                                      buffer or file
 
   -read-file                          Read all or part of a file
 
@@ -4294,6 +4299,34 @@ from and updates over time:
     })
 <
 
+
+OVERWRITE_FILE
+
+
+  [!NOTE] By default, you confirm the change in a diff before it's written
+The LLM replaces the whole content of an existing buffer or file. It suits
+rewrites, where |codecompanion--edit-file| would need many small replacements:
+
+>md
+    Use @{overwrite_file} to rewrite #buffer as a Lua module
+<
+
+The file must already exist. A file that's open in Neovim is overwritten in its
+buffer and saved, and any other file keeps its CRLF line endings.
+
+  ----------------------------------------------------------------------------
+  Option                       Default                 Description
+  ---------------------------- ----------------------- -----------------------
+  require_approval_before      false                   Require approval before
+                                                       showing the diff
+
+  require_confirmation_after   true                    Require confirmation of
+                                                       the diff before the
+                                                       file is overwritten
+
+  file_size_limit_mb           2                       Files larger than this
+                                                       aren't overwritten
+  ----------------------------------------------------------------------------
 
 READ_FILE
 
@@ -5461,6 +5494,24 @@ To start a different one:
 buffer, and `{` and `}` cycle through every chat and CLI agent.
 
 
+RESUMING A SESSION
+
+An agent's session ends when you close Neovim. To pick it up again:
+
+>
+    :CodeCompanionCLI Resume
+<
+
+Or for a different agent:
+
+>
+    :CodeCompanionCLI Resume agent=codex
+<
+
+This starts the agent with its |codecompanion-configuration-cli-agents| added
+after its `args`, such as `claude --continue` or `codex resume --last`.
+
+
 WORKFLOW ~
 
 These keymaps cover the most common ways of working with an agent.
@@ -5514,6 +5565,28 @@ To send the output of the most recent terminal, such as a failing test run:
       return require("codecompanion").cli("#{terminal} Sharing the output from the terminal. Can you fix it?", { focus = false, submit = true })
     end, { desc = "Send terminal output to CLI agent" })
 <
+
+
+WORKING ALONGSIDE THE AGENT ~
+
+With |codecompanion-configuration-cli-hooks| installed, CodeCompanion notifies
+you when Claude Code needs you, so you can leave it in the background and carry
+on coding.
+
+
+NOTIFICATIONS
+
+When an agent you're not watching finishes its turn or waits for you, such as
+to approve a tool, CodeCompanion sends a notification. You answer the agent in
+its own window. `require("codecompanion").toggle()` takes you to it.
+
+
+OPENING FILES
+
+Press `gf` on a path in the agent's output, such as
+`lua/codecompanion/init.lua:42` or `lua/codecompanion/init.lua#L42`, to open it
+at that line in your code window, leaving the agent where it is. A floating
+agent window is hidden first.
 
 
 SENDING CONTEXT ~
@@ -5672,6 +5745,10 @@ OPTIONS
   prompt                  false                    Open the prompt input,
                                                    filled with the prompt
                                                    if one is given
+
+  resume                  false                    Start a new agent that
+                                                   resumes a session,
+                                                   using its resume_args
 
   width                   From your config         The window's width
 
@@ -6153,6 +6230,7 @@ keyed by buffer number:
   context_items    Number of context items in the chat
   cycles           Number of turns, from your message to the LLM's response
   id               The chat's ID
+  title            The chat's title, once it has one
   tokens           Running total of tokens
   tools            Number of tools in the chat
 `_G.codecompanion_current_context` holds the number of the buffer that
@@ -6626,6 +6704,34 @@ server over stdio:
       },
     })
 <
+
+
+SUBAGENTS ~
+
+Some agents hand work to `subagents`, which run alongside the main
+conversation. CodeCompanion shows each one in the chat buffer as a single line
+that updates as the subagent works. Press `K` on the line to follow the
+subagent's transcript in a floating window, then `<C-c>` to cancel it if the
+agent allows that. To list every subagent in the chat, including the ones other
+subagents started, run `:CodeCompanionActions` from the chat buffer and select
+`Subagents`.
+
+Subagents are enabled by default. To disable them:
+
+>lua
+    require("codecompanion").setup({
+      adapters = {
+        acp = {
+          opts = {
+            subagents = false,
+          },
+        },
+      },
+    })
+<
+
+CodeCompanion then doesn't tell the agent it supports subagents, so the agent
+reports their work through the main conversation.
 
 
 HIDING PRESET ADAPTERS ~
@@ -9149,6 +9255,72 @@ A longer interval makes the response arrive in larger pieces and uses less CPU,
 which is most noticeable in long chats.
 
 
+TITLE ~
+
+The chat's title appears as a heading at the top of the chat buffer, and
+scrolls away with the conversation. The `text.buffer` function builds it from
+the chat's |codecompanion-usage-ui-metadata|, and runs again whenever the
+metadata changes. It returns plain text, and CodeCompanion adds the `#`. To add
+the adapter's name:
+
+>lua
+    require("codecompanion").setup({
+      display = {
+        chat = {
+          title = {
+            text = {
+              buffer = function(metadata)
+                return string.format("%s (%s)", metadata.title or "CodeCompanion.nvim", metadata.adapter.name)
+              end,
+            },
+          },
+        },
+      },
+    })
+<
+
+To show the title in the chat window's winbar instead, so it stays in view as
+you scroll:
+
+>lua
+    require("codecompanion").setup({
+      display = {
+        chat = {
+          title = {
+            position = "winbar", -- Can be "buffer", "winbar" or false
+          },
+        },
+      },
+    })
+<
+
+The winbar also shows the adapter and model. `text.winbar` returns a string in
+Neovim's `'statusline'` format, so to show the token count instead:
+
+>lua
+    require("codecompanion").setup({
+      display = {
+        chat = {
+          title = {
+            position = "winbar",
+            text = {
+              winbar = function(metadata)
+                local title = (metadata.title or "CodeCompanion.nvim"):gsub("%%", "%%%%")
+                return string.format(" %s%%=%d tokens ", title, metadata.tokens)
+              end,
+            },
+          },
+        },
+      },
+    })
+<
+
+
+  [!IMPORTANT] Double any `%` in the title, as the `gsub` above does, or Neovim
+  reads it as a statusline item
+To turn the title off, set `position = false`.
+
+
 OTHERS ~
 
 The remaining options, with their defaults:
@@ -9198,12 +9370,14 @@ the default:
             claude_code = {
               cmd = "claude",
               args = {},
+              resume_args = { "--continue" },
               description = "Claude Code CLI",
               provider = "terminal",
             },
             codex = {
               cmd = "codex",
               args = {},
+              resume_args = { "resume", "--last" },
               description = "OpenAI Codex CLI",
             },
           },
@@ -9221,6 +9395,10 @@ the default:
 
   args                    table                   Arguments passed to the
                                                   command
+
+  resume_args             table                   Arguments added after
+                                                  args to resume a
+                                                  session
 
   description             string                  Shown in the Action
                                                   Palette
@@ -9305,9 +9483,28 @@ An agent whose `provider` isn't in the `providers` table falls back to
 `terminal`.
 
 
+NOTIFICATIONS ~
+
+CodeCompanion sends a |codecompanion-usage-cli-notifications| when an agent
+you're not watching finishes or waits for you. To turn them off:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        cli = {
+          opts = {
+            notify = false,
+          },
+        },
+      },
+    })
+<
+
+
 KEYMAPS ~
 
-`{` and `}` move between interactions in the CLI buffer. The defaults are:
+`{` and `}` move between interactions in the CLI buffer, and `gf`
+|codecompanion-usage-cli-opening-files| under the cursor. The defaults are:
 
 >lua
     require("codecompanion").setup({
@@ -9318,6 +9515,11 @@ KEYMAPS ~
               modes = { n = "}" },
               callback = "keymaps.next_chat",
               description = "Open the next interaction",
+            },
+            open_file = {
+              modes = { n = "gf" },
+              callback = "keymaps.open_file",
+              description = "Open the file under the cursor in your code window",
             },
             previous_chat = {
               modes = { n = "{" },
@@ -14811,6 +15013,9 @@ LIST OF EVENTS ~
 
   CodeCompanionChatModel              After the model is set
 
+  CodeCompanionChatTitle              After the title is set, with the
+                                      title in the payload
+
   CodeCompanionChatToolAdded          After a tool is added, with the
                                       tool in the payload
   -----------------------------------------------------------------------
@@ -15262,15 +15467,16 @@ SEE ALSO ~
 
 INTEGRATIONS                            *codecompanion-reference-integrations*
 
-CodeCompanion fires |codecompanion-usage-events| as it works, so other
-applications can follow what it's doing. Some integrations are built in.
+CodeCompanion fires |codecompanion-usage-events| at various points during the
+lifecycle, so other applications can follow what it's doing. Some integrations
+are built in.
 
 
 HERDR ~
 
 herdr <https://github.com/herdrdev/herdr> supervises terminal panes and shows
-which agent is running in each one. When Neovim runs in a herdr pane,
-CodeCompanion reports its state
+which agent is running in each one. When Neovim runs in a herdr pane, or a
+terminal in the Herdr app, CodeCompanion reports its state
 <https://herdr.dev/docs/integrations/#integrate-your-own-agent> to herdr, so
 the pane sits alongside panes running Claude Code or Codex:
 
@@ -15284,10 +15490,18 @@ the pane sits alongside panes running Claude Code or Codex:
   blocked                             A tool approval or a question from
                                       the LLM is waiting on you
 
+  done                                A turn finished whilst you were
+                                      looking elsewhere (Herdr app only)
+
   idle                                Nothing is in progress
   -----------------------------------------------------------------------
-Every chat buffer and CLI interaction in the Neovim instance counts towards the
-pane's state, and a `blocked` interaction takes priority.
+The status of a chat buffer or CLI interaction from within Neovim is shown as
+the pane's state. A `blocked` interaction takes priority and the Herdr app
+shows whether that pane is waiting on a tool approval or a question.
+
+In the Herdr app, panes are given the active chat's title, or `CodeCompanion
+[branch]`. This is skipped when Neovim's `'title'` option is on, as Neovim then
+sets the terminal title itself.
 
 The integration is enabled by default, and does nothing outside of herdr. To
 disable it:
@@ -15296,6 +15510,52 @@ disable it:
     require("codecompanion").setup({
       integrations = {
         herdr = {
+          enabled = false,
+        },
+      },
+    })
+<
+
+The Herdr app shows an icon for each agent from its programs table. To give
+CodeCompanion the Neovim icon, add this to `~/.config/herdr-app/programs.json`:
+
+>json
+    {
+      "programs": {
+        "codecompanion": { "name": "CodeCompanion", "icon": "icons/nvim.svg", "tint": true, "tile": "#57a143", "color": "#ffffff" }
+      }
+    }
+<
+
+**Limitations**
+
+- In the Herdr app, the state doesn't reach herdr when Neovim runs inside tmux or another multiplexer
+
+
+REX ~
+
+Rex <https://www.superlogical.com/rex> is a terminal multiplexer that shows
+what the programs in its panes are doing. When Neovim runs in Rex,
+CodeCompanion reports each chat buffer and CLI interaction with the Program
+Status Protocol <https://www.superlogical.com/rex/docs/build/program-status>,
+so they appear in Rex's tabs, session picker and activity view:
+
+  State     Description
+  --------- --------------------------------------------------------------
+  working   Waiting on a response, compacting or running tools
+  blocked   A tool approval or a question from the LLM is waiting on you
+  done      Finished a response you haven't looked at yet
+  idle      Open, with nothing in progress
+Each chat buffer and CLI interaction is reported separately, under its title
+where it has one. Closing it removes it from Rex, as does quitting Neovim.
+
+The integration is enabled by default, and does nothing outside of Rex. To
+disable it:
+
+>lua
+    require("codecompanion").setup({
+      integrations = {
+        rex = {
           enabled = false,
         },
       },

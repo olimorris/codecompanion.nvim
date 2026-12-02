@@ -65,6 +65,7 @@ local defaults = {
       extend = nil, -- Per-adapter overrides keyed by config key e.g. { codex = { env = { OPENAI_API_KEY = "ABC-123" } } }
       opts = {
         show_presets = true,
+        subagents = true,
       },
     },
     opts = {
@@ -180,6 +181,7 @@ The user is working on a %s machine. Please respond with system specific command
               "get_changed_files",
               "get_diagnostics",
               "grep_search",
+              "overwrite_file",
               "read_file",
               "run_command",
             },
@@ -199,6 +201,7 @@ The user is working on a %s machine. Please respond with system specific command
               "file_search",
               "get_changed_files",
               "grep_search",
+              "overwrite_file",
               "read_file",
             },
             opts = {
@@ -286,6 +289,15 @@ The user is working on a %s machine. Please respond with system specific command
           opts = {
             require_approval_before = true,
             whitelist = {}, -- e.g. { { path = "/absolute/path", as = "/alias" } }
+          },
+        },
+        ["overwrite_file"] = {
+          path = "interactions.chat.tools.builtin.overwrite_file",
+          description = "Replace the entire content of an existing file",
+          opts = {
+            require_approval_before = false,
+            require_confirmation_after = true,
+            file_size_limit_mb = 2, -- Files larger than this are not overwritten
           },
         },
         ["read_file"] = {
@@ -953,6 +965,7 @@ The user is working on a %s machine. Please respond with system specific command
       agents = {},
       opts = {
         auto_insert = false, -- Enter insert mode when focusing the CLI terminal
+        notify = true, -- Notify when an agent you're not watching finishes or is waiting for you
       },
       providers = {
         terminal = {
@@ -965,6 +978,11 @@ The user is working on a %s machine. Please respond with system specific command
           modes = { n = "}" },
           callback = "keymaps.next_chat",
           description = "Open the next interaction",
+        },
+        open_file = {
+          modes = { n = "gf" },
+          callback = "keymaps.open_file",
+          description = "Open the file under the cursor in your code window",
         },
         previous_chat = {
           modes = { n = "{" },
@@ -1208,6 +1226,9 @@ The user is working on a %s machine. Please respond with system specific command
     herdr = {
       enabled = true,
     },
+    rex = {
+      enabled = true,
+    },
   },
   -- MCP SERVERS ----------------------------------------------------------------
   mcp = {
@@ -1434,6 +1455,27 @@ The user is working on a %s machine. Please respond with system specific command
         border = "single",
         relative = "editor",
         opts = {},
+      },
+
+      -- The chat's title, built from the chat's metadata
+      title = {
+        position = "buffer", -- buffer|winbar|false
+        text = {
+          ---@param metadata table
+          ---@return string In Neovim's `'statusline'` format
+          winbar = function(metadata)
+            -- A `%` would otherwise be read as the start of a statusline item
+            local title = (metadata.title or "CodeCompanion.nvim"):gsub("%%", "%%%%")
+            local adapter = metadata.adapter.model and (metadata.adapter.name .. " · " .. metadata.adapter.model)
+              or metadata.adapter.name
+            return string.format("%%#CodeCompanionChatHeader# %s%%*%%=%%#Comment#%s ", title, adapter)
+          end,
+          ---@param metadata table
+          ---@return string Written as an H1 at the top of the chat buffer
+          buffer = function(metadata)
+            return metadata.title or "CodeCompanion.nvim"
+          end,
+        },
       },
 
       -- Where the user writes their prompt

@@ -212,4 +212,102 @@ T["CLI"]["focus() switches to the CLI window"] = function()
   h.eq(true, result.in_terminal_mode)
 end
 
+T["CLI"]["notifies when a HIDDEN agent finishes"] = function()
+  local notifications = child.lua([[
+    local notifications = {}
+    require("codecompanion.utils").notify = function(message)
+      table.insert(notifications, message)
+    end
+
+    local cli = require("codecompanion.interactions.cli")
+    local instance = cli.create({ agent = "test_agent_a" })
+    cli.hook({ bufnr = instance.bufnr, event = "done" })
+    vim.wait(100, function() return #notifications > 0 end)
+    return notifications
+  ]])
+
+  h.eq({ "Agent A finished" }, notifications)
+end
+
+T["CLI"]["DOES NOT notify when the user watched the agent finish"] = function()
+  local notifications = child.lua([[
+    local notifications = {}
+    require("codecompanion.utils").notify = function(message)
+      table.insert(notifications, message)
+    end
+
+    local cli = require("codecompanion.interactions.cli")
+    local instance = cli.create({ agent = "test_agent_a" })
+    instance.ui:open()
+    vim.api.nvim_set_current_win(instance.ui.winnr)
+    cli.hook({ bufnr = instance.bufnr, event = "done" })
+    vim.wait(100)
+    return notifications
+  ]])
+
+  h.eq({}, notifications)
+end
+
+T["CLI"]["notifies with the agent's message when a HIDDEN agent waits for the user"] = function()
+  local notifications = child.lua([[
+    local notifications = {}
+    require("codecompanion.utils").notify = function(message)
+      table.insert(notifications, message)
+    end
+
+    local payload_path = vim.fn.tempname()
+    vim.fn.writefile({ vim.json.encode({ message = "Claude needs your permission to use Bash" }) }, payload_path)
+
+    local cli = require("codecompanion.interactions.cli")
+    local instance = cli.create({ agent = "test_agent_a" })
+    cli.hook({ bufnr = instance.bufnr, event = "submitted" })
+    cli.hook({ bufnr = instance.bufnr, event = "approval_requested", payload_path = payload_path })
+    vim.wait(100, function() return #notifications > 0 end)
+    return notifications
+  ]])
+
+  h.eq({ "Agent A: Claude needs your permission to use Bash" }, notifications)
+end
+
+T["CLI"]["a prompt sent mid-turn reuses the open request"] = function()
+  local events = child.lua([[
+    local events = {}
+    vim.api.nvim_create_autocmd("User", {
+      pattern = { "CodeCompanionRequestStarted", "CodeCompanionRequestFinished" },
+      callback = function(args)
+        table.insert(events, { name = args.match, id = args.data.id })
+      end,
+    })
+
+    local cli = require("codecompanion.interactions.cli")
+    local instance = cli.create({ agent = "test_agent_a" })
+    cli.hook({ bufnr = instance.bufnr, event = "submitted" })
+    cli.hook({ bufnr = instance.bufnr, event = "submitted" })
+    cli.hook({ bufnr = instance.bufnr, event = "done" })
+    vim.wait(100, function() return #events >= 2 end)
+    return events
+  ]])
+
+  h.eq({ "CodeCompanionRequestStarted", "CodeCompanionRequestFinished" }, { events[1].name, events[2].name })
+  h.eq(2, #events)
+  h.eq(events[1].id, events[2].id)
+end
+
+T["CLI"]["create() resumes with the agent's resume_args after its args"] = function()
+  local args = child.lua([[
+    local config = require("codecompanion.config")
+    config.interactions.cli.agents.test_agent_a.args = { "--model", "opus" }
+    config.interactions.cli.agents.test_agent_a.resume_args = { "--continue" }
+
+    local instance = require("codecompanion.interactions.cli").create({ agent = "test_agent_a", resume = true })
+    local resumed = instance.provider.agent.args
+
+    config.interactions.cli.agents.test_agent_a.args = {}
+    config.interactions.cli.agents.test_agent_a.resume_args = nil
+    return resumed
+  ]])
+
+  h.eq({ "--model", "opus", "--continue" }, args)
+end
+
 return T

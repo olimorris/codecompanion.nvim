@@ -120,6 +120,22 @@ CodeCompanion.add = function(args)
     ),
   })
   chat.ui:open()
+
+  vim.schedule(function()
+    local input = chat.ui.input
+    if not input or not input:is_visible() then
+      return
+    end
+
+    if config.display.chat.start_in_insert_mode then
+      input:focus()
+    else
+      local ok, err = pcall(api.nvim_set_current_win, input.winnr)
+      if not ok then
+        return log:error("Could not focus the chat input: %s", err)
+      end
+    end
+  end)
 end
 
 ---Carry out a code review on an agent's edits
@@ -223,6 +239,7 @@ end
 CodeCompanion.chat_refresh_cache = function()
   require("codecompanion.interactions.chat.tools.filter").refresh_cache()
   require("codecompanion.interactions.chat.slash_commands.filter").refresh_cache()
+  require("codecompanion.adapters.utils").clear_cached_cmds()
   require("codecompanion.utils").notify("Refreshed the cache for all chat buffers", vim.log.levels.INFO)
 end
 
@@ -347,7 +364,7 @@ end
 
 ---Open, send to, or interact with a CLI agent
 ---@param prompt_or_opts? string|table A prompt string, or an opts table when no prompt is needed
----@param opts? { agent?: string, focus?: boolean, submit?: boolean, prompt?: boolean, width?: number, height?: number, args?: table }
+---@param opts? { agent?: string, focus?: boolean, submit?: boolean, prompt?: boolean, resume?: boolean, width?: number, height?: number, args?: table }
 ---@return nil
 CodeCompanion.cli = function(prompt_or_opts, opts)
   local prompt
@@ -365,6 +382,7 @@ CodeCompanion.cli = function(prompt_or_opts, opts)
       agent = opts.agent,
       args = opts.args,
       initial_content = prompt,
+      resume = opts.resume,
     })
   end
 
@@ -375,14 +393,14 @@ CodeCompanion.cli = function(prompt_or_opts, opts)
 
   local cli = require("codecompanion.interactions.cli")
   local instance
-  if prompt then
+  if prompt and not opts.resume then
     if opts.agent then
       instance = cli.find_by_agent(opts.agent) or cli.create({ agent = opts.agent })
     else
       instance = cli.last_cli() or cli.create()
     end
   else
-    instance = cli.create({ agent = opts.agent })
+    instance = cli.create({ agent = opts.agent, resume = opts.resume })
   end
 
   if not instance then
@@ -424,7 +442,7 @@ CodeCompanion.cli = function(prompt_or_opts, opts)
 end
 
 ---Report a turn event from a CLI agent's hook system
----@param opts { bufnr: number, event: "submitted"|"done" }
+---@param opts { bufnr: number, event: string, payload_path?: string }
 ---@return string
 CodeCompanion.cli_hook = function(opts)
   return require("codecompanion.interactions.cli").hook(opts)
@@ -519,6 +537,37 @@ local function adapter_config(opts)
   end
 end
 
+---@return nil
+local function load_completion_provider()
+  local providers = require("codecompanion.providers")
+  local completion = providers.resolve_name(config.interactions.chat.opts.completion_provider)
+  local ok, err = pcall(require, "codecompanion.providers.completion." .. completion .. ".setup")
+  if not ok then
+    log:warn("Failed to load completion provider `%s`: %s", completion, err)
+  end
+end
+
+---Set up completion when the first prompt buffer opens, so the user's completion plugin isn't loaded at startup
+---@return nil
+local function setup_completion_provider()
+  local providers = require("codecompanion.providers")
+  local configured = config.interactions.chat.opts.completion_provider
+
+  -- coc.nvim calls into its source as it starts, which is before any prompt buffer exists
+  if configured == "coc" or (type(configured) == "function" and providers.is_coc_installed()) then
+    return load_completion_provider()
+  end
+
+  api.nvim_create_autocmd("FileType", {
+    group = api.nvim_create_augroup("codecompanion.completion_provider", { clear = true }),
+    pattern = config.constants.PROMPT_FILETYPES,
+    once = true,
+    callback = function()
+      load_completion_provider()
+    end,
+  })
+end
+
 ---Setup the plugin
 ---@param opts? table
 ---@return nil
@@ -542,11 +591,7 @@ CodeCompanion.setup = function(opts)
 
   -- Load the main completion module first to register its autocmds
   require("codecompanion.providers.completion")
-  local completion = config.interactions.chat.opts.completion_provider
-  local ok, completion_module = pcall(require, "codecompanion.providers.completion." .. completion .. ".setup")
-  if not ok then
-    log:warn("Failed to load completion provider `%s`: %s", completion, completion_module)
-  end
+  setup_completion_provider()
 
   -- Set the log root
   log.set_root(log.new({
