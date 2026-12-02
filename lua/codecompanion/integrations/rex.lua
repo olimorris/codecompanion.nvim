@@ -6,7 +6,7 @@ interaction as its own record, so Rex can show which one is working or waiting.
 Docs: https://www.superlogical.com/rex/docs/build/program-status
 
 Environment, set by Rex in every terminal it opens:
-  REX_SESSION  Only report when this is set, so nothing is written outside Rex
+  REX_BLOCK  Only report when this is set, so nothing is written outside Rex
 
 Reporting, written to the terminal Neovim runs in:
   OSC 7501 ; id=<id> : state=<idle|working|blocked|done|clear> : app=<app>
@@ -113,7 +113,7 @@ end
 
 ---@return nil
 function M.setup()
-  if not vim.env.REX_SESSION or vim.env.REX_SESSION == "" then
+  if not vim.env.REX_BLOCK or vim.env.REX_BLOCK == "" then
     return
   end
 
