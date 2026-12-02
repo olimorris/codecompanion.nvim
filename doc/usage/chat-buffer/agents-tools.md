@@ -31,6 +31,8 @@ The harness runs the _agent loop_:
 
 The loop ends when the LLM responds without asking for a tool, or when you stop the request or cancel a tool. Rejecting a tool doesn't end the loop. The LLM is told you rejected it, along with your reason, and carries on.
 
+Each tool call is summarised in the chat buffer. Press `K` on a line to see the tool call in detail. Press `K` again to move into the tool call. For ACP adapters, an agent that sends no arguments shows the tool call's title and locations instead.
+
 The [tool system architecture](/extending/tools#architecture) is outlined in the extending section.
 
 ## Tool Groups
@@ -53,6 +55,7 @@ The `@{agent}` group is CodeCompanion's agent mode. It has its own system prompt
 - [get_changed_files](#get-changed-files)
 - [get_diagnostics](#get-diagnostics)
 - [grep_search](#grep-search)
+- [overwrite_file](#overwrite-file)
 - [read_file](#read-file)
 - [run_command](#run-command)
 
@@ -72,6 +75,7 @@ The `@{files}` group carries out file operations in the current working director
 - [file_search](#file-search)
 - [get_changed_files](#get-changed-files)
 - [grep_search](#grep-search)
+- [overwrite_file](#overwrite-file)
 - [read_file](#read-file)
 
 To use it:
@@ -127,6 +131,7 @@ The built-in tools work with any adapter and model that [supports tool use](#com
 | [get_diagnostics](#get-diagnostics) | Get LSP diagnostics for a file |
 | [grep_search](#grep-search) | Search for text in files |
 | [memory](#memory) | Store and retrieve information across conversations |
+| [overwrite_file](#overwrite-file) | Replace the whole content of a buffer or file |
 | [read_file](#read-file) | Read all or part of a file |
 | [run_command](#run-command) | Run shell commands |
 | [search_help](#search-help) | Search the CodeCompanion docs |
@@ -343,6 +348,25 @@ require("codecompanion").setup({
 })
 ```
 
+### overwrite_file
+
+> [!NOTE]
+> By default, you confirm the change in a diff before it's written
+
+The LLM replaces the whole content of an existing buffer or file. It suits rewrites, where [edit_file](#edit-file) would need many small replacements:
+
+```md
+Use @{overwrite_file} to rewrite #buffer as a Lua module
+```
+
+The file must already exist. A file that's open in Neovim is overwritten in its buffer and saved, and any other file keeps its CRLF line endings.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `require_approval_before` | `false` | Require approval before showing the diff |
+| `require_confirmation_after` | `true` | Require confirmation of the diff before the file is overwritten |
+| `file_size_limit_mb` | `2` | Files larger than this aren't overwritten |
+
 ### read_file
 
 The LLM reads all or part of a file, using an absolute path or one relative to the current working directory. This gives it context from files you haven't shared:
@@ -425,10 +449,13 @@ Tools are designed to keep the LLM from making changes that are hard to [recover
 
 Approvals are kept per chat buffer and per tool. Approving a tool in one chat buffer doesn't approve it anywhere else, and approving it once means you're asked again next time.
 
+The request shows the tool call's summary line, the same one you see once it runs. Press `gv`, or `K` on that line, to see the full call in a floating window.
+
 When asked, you choose from:
 
 | Keymap | Choice | Description |
 | --- | --- | --- |
+| `gv` | View | Show the tool call's arguments in a floating window |
 | `g1` | Always accept | Run this tool without asking again in this chat buffer |
 | `g2` | Accept | Run this tool this one time |
 | `g3` | Reject | Don't run the tool, and give the LLM a reason |

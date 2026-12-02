@@ -1,4 +1,4 @@
-local Curl = require("plenary.curl")
+local Curl = require("codecompanion.utils.curl")
 
 local adapter_utils = require("codecompanion.adapters.utils")
 local adapters = require("codecompanion.adapters")
@@ -25,6 +25,8 @@ Client.static = {}
 Client.static.methods = {
   post = { default = Curl.post },
   get = { default = Curl.get },
+  post_sync = { default = Curl.post_sync },
+  get_sync = { default = Curl.get_sync },
   encode = { default = vim.json.encode },
   schedule = { default = vim.schedule },
   schedule_wrap = { default = vim.schedule_wrap },
@@ -52,13 +54,15 @@ local function write_headers_file(headers)
   return path
 end
 
----@param paths string[]
----@param status? string
-local function delete_temp_files(paths, status)
-  if status == "error" or not vim.tbl_contains({ "ERROR", "INFO" }, config.opts.log_level) then
+---@param opts { paths: string[], status?: string, response?: { discard: fun() } }
+local function delete_temp_files(opts)
+  if opts.status == "error" or not vim.tbl_contains({ "ERROR", "INFO" }, config.opts.log_level) then
     return
   end
-  for _, path in ipairs(paths) do
+  if opts.response then
+    opts.response.discard()
+  end
+  for _, path in ipairs(opts.paths) do
     files.delete(path)
   end
 end
@@ -79,10 +83,23 @@ local function transform_static_methods(opts)
   return ret
 end
 
+---@param status? number
+---@return boolean
+local function is_auth_failure(status)
+  return status == 401 or status == 403
+end
+
 ---@param self CodeCompanion.HTTPClient
+---@param opts? { stream?: boolean }
 ---@return CodeCompanion.HTTPAdapter|nil adapter, table|nil err
-local function prepare_adapter(self)
+local function prepare_adapter(self, opts)
+  opts = opts or {}
   local adapter = vim.deepcopy(self.adapter)
+
+  -- Must happen before setup, or adapters still put `stream: true` in the request body
+  if opts.stream ~= nil and adapter.opts then
+    adapter.opts.stream = opts.stream
+  end
 
   local ok = adapters.call_handler(adapter, "setup")
   if ok == false then
@@ -113,11 +130,10 @@ end
 
 ---Build and encode the request body from the adapter handlers and payload
 ---@param self CodeCompanion.HTTPClient
----@param adapter CodeCompanion.HTTPAdapter
----@param payload CodeCompanion.HTTPPayload
+---@param opts { adapter: CodeCompanion.HTTPAdapter, payload: CodeCompanion.HTTPPayload }
 ---@return string
-local function encode_body(self, adapter, payload)
-  return self.methods.encode(Client.merge_body(adapter, payload))
+local function encode_body(self, opts)
+  return self.methods.encode(Client.merge_body(opts.adapter, opts.payload))
 end
 
 ---Assemble the curl args shared by every request, plus the adapter's headers file
@@ -303,14 +319,10 @@ end
 function Client:send_sync(payload, opts)
   opts = opts or {}
 
-  local adapter, prepare_err = prepare_adapter(self)
+  -- Turn streaming off so we don't have to handle malformed JSON chunks
+  local adapter, prepare_err = prepare_adapter(self, { stream = false })
   if not adapter then
     return nil, prepare_err
-  end
-
-  -- Turn streaming off so we don't have to handle malformed JSON chunks
-  if adapter.opts then
-    adapter.opts.stream = false
   end
 
   if payload.structured_output and not adapters.get_handler(adapter, "build_structured_output") then
@@ -319,11 +331,12 @@ function Client:send_sync(payload, opts)
     return nil, { message = msg, stderr = msg }
   end
 
-  local body_file = write_body_file(encode_body(self, adapter, payload))
+  local body_file = write_body_file(encode_body(self, { adapter = adapter, payload = payload }))
   local raw, headers_file = Client.build_curl_args(adapter)
 
   local request_opts = {
-    body = body_file,
+    body_file = body_file,
+    compressed = adapter.opts and adapter.opts.compress or false,
     insecure = config.adapters.http.opts.allow_insecure,
     proxy = config.adapters.http.opts.proxy,
     raw = raw,
@@ -339,16 +352,13 @@ function Client:send_sync(payload, opts)
     utils.fire("RequestStarted", event_opts)
   end
 
-  local response, err = nil, nil
-  local ok, result = pcall(self.methods[Client.resolve_method(adapter)], request_opts)
-  if not ok then
-    err = { message = tostring(result), stderr = tostring(result) }
-  else
-    response = result
-    if response and response.status and response.status >= 400 then
-      err = { message = string.format([[%d error: ]], response.status), stderr = response, status = response.status }
-      response = nil
+  local response, err = self.methods[Client.resolve_method(adapter) .. "_sync"](request_opts)
+  if response and response.status >= 400 then
+    if is_auth_failure(response.status) then
+      adapter_utils.clear_cached_cmds(adapter)
     end
+    err = { message = string.format([[%d error: ]], response.status), stderr = response, status = response.status }
+    response = nil
   end
 
   adapters.call_handler(adapter, "on_exit", { data = response or (err and err.stderr) })
@@ -358,7 +368,7 @@ function Client:send_sync(payload, opts)
     utils.fire("RequestFinished", event_opts)
   end
 
-  delete_temp_files({ body_file, headers_file }, err and "error" or "success")
+  delete_temp_files({ paths = { body_file, headers_file }, status = err and "error" or "success" })
   return response, err
 end
 
@@ -370,7 +380,7 @@ end
 ---@param payload CodeCompanion.HTTPPayload
 ---@param actions CodeCompanion.HTTPAdapter.RequestActions
 ---@param opts? table Options that can be passed to the request
----@return table|nil The Plenary job
+---@return CodeCompanion.Curl.Job|nil
 function Client:request(payload, actions, opts)
   -- Check if the adapter has a custom request function and use it instead
   if
@@ -391,7 +401,7 @@ function Client:request(payload, actions, opts)
     return log:error("Failed to setup adapter")
   end
 
-  local body_file = write_body_file(encode_body(self, adapter, payload))
+  local body_file = write_body_file(encode_body(self, { adapter = adapter, payload = payload }))
   log:info("Request body file: %s", body_file)
 
   local response = log.new_response_file()
@@ -403,7 +413,8 @@ function Client:request(payload, actions, opts)
   local stream_error_body = nil
 
   local request_opts = {
-    body = body_file,
+    body_file = body_file,
+    compressed = adapter.opts and adapter.opts.compress or false,
     insecure = config.adapters.http.opts.allow_insecure,
     proxy = config.adapters.http.opts.proxy,
     raw = raw,
@@ -426,8 +437,11 @@ function Client:request(payload, actions, opts)
         opts.status = "success"
         if data and data.status and data.status >= 400 then
           opts.status = "error"
+          if is_auth_failure(data.status) then
+            adapter_utils.clear_cached_cmds(adapter)
+          end
           actions.callback({ message = string.format([[%d error: ]], data.status), stderr = data }, nil)
-        elseif not data and stream_error_body then
+        elseif stream_error_body then
           opts.status = "error"
           actions.callback({ message = "Request failed", stderr = stream_error_body }, nil)
         end
@@ -435,7 +449,7 @@ function Client:request(payload, actions, opts)
         if not opts.silent then
           utils.fire("RequestFinished", opts)
         end
-        delete_temp_files({ body_file, headers_file, response.path }, opts.status)
+        delete_temp_files({ paths = { body_file, headers_file }, status = opts.status, response = response })
         if self.user_args.event then
           if not opts.silent then
             utils.fire(self.user_args.event, opts)
@@ -454,13 +468,10 @@ function Client:request(payload, actions, opts)
   }
 
   if adapter.opts and adapter.opts.stream then
-    local has_started_steaming = false
-
-    -- Turn off plenary's default compression
-    request_opts["compressed"] = adapter.opts.compress or false
+    local has_started_streaming = false
 
     -- This will be called multiple times until the stream is finished
-    request_opts["stream"] = self.methods.schedule_wrap(function(_, data)
+    request_opts["stream"] = function(data)
       if data and data ~= "" then
         response.write(data)
         if data:match('^%s*{"error"') or data:match('^%s*{"type"%s*:%s*"error"') then
@@ -468,17 +479,15 @@ function Client:request(payload, actions, opts)
           return
         end
       end
-      if not has_started_steaming then
-        has_started_steaming = true
+      if not has_started_streaming then
+        has_started_streaming = true
         if not opts.silent then
           utils.fire("RequestStreaming", opts)
         end
       end
       cb(nil, data, adapter)
-    end)
+    end
   end
-
-  local job = self.methods[Client.resolve_method(adapter)](request_opts)
 
   opts.id = opts.id or math.random(10000000)
   opts.adapter = adapter_event_data(adapter)
@@ -486,6 +495,8 @@ function Client:request(payload, actions, opts)
   if not opts.silent then
     utils.fire("RequestStarted", opts)
   end
+
+  local job = self.methods[Client.resolve_method(adapter)](request_opts)
 
   if job and job.args then
     log:debug("Request:\n%s", job.args)

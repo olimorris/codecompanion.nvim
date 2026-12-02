@@ -1,5 +1,79 @@
 # Changelog
 
+## [20.4.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.3.0...v20.4.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** add `:CodeCompanionCLI Resume` ([#3536](https://github.com/olimorris/codecompanion.nvim/issues/3536)) ([1f0e1d0](https://github.com/olimorris/codecompanion.nvim/commit/1f0e1d0703c543c00f4d25d654dc325dbd675854))
+* **cli:** improve Claude Code interactions ([#3530](https://github.com/olimorris/codecompanion.nvim/issues/3530)) ([f52f9ca](https://github.com/olimorris/codecompanion.nvim/commit/f52f9cadc668620e6e95e5d5b59240535bf5474d))
+
+
+### Bug Fixes
+
+* **adapters:** preserve required tool property types in strict schemas ([#3525](https://github.com/olimorris/codecompanion.nvim/issues/3525)) ([1b9e772](https://github.com/olimorris/codecompanion.nvim/commit/1b9e772afcd1ee182bf4046abb2dea00cf37a225))
+* **cli:** reuse existing requests ([#3535](https://github.com/olimorris/codecompanion.nvim/issues/3535)) ([5a62a30](https://github.com/olimorris/codecompanion.nvim/commit/5a62a309d702aadac2144c808f8e66769db0ae21))
+* **tools:** `web_search` domains listed as empty array ([#3533](https://github.com/olimorris/codecompanion.nvim/issues/3533)) ([e262a7b](https://github.com/olimorris/codecompanion.nvim/commit/e262a7b7777cfdd09b271326198ff5bdf1a4d754))
+* **tools:** better handle `null` values ([#3537](https://github.com/olimorris/codecompanion.nvim/issues/3537)) ([1d45772](https://github.com/olimorris/codecompanion.nvim/commit/1d457728f799592fac4461b8ffd7d35126e29215))
+
+## [20.3.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.2.0...v20.3.0) (2026-11-22)
+
+
+### Features
+
+* **acp:** send session/close before terminating the agent process ([#3520](https://github.com/olimorris/codecompanion.nvim/issues/3520)) ([14b4993](https://github.com/olimorris/codecompanion.nvim/commit/14b4993a24fac8bb122ce524e25bb0f7f392afd6))
+* **acp:** support for subagents ([#3523](https://github.com/olimorris/codecompanion.nvim/issues/3523)) ([70c2cb4](https://github.com/olimorris/codecompanion.nvim/commit/70c2cb439240c93651160ee40de963f29c971475))
+
+
+### Bug Fixes
+
+* **chat:** focus the input window after :CodeCompanionChat Add ([#3517](https://github.com/olimorris/codecompanion.nvim/issues/3517)) ([5a454c9](https://github.com/olimorris/codecompanion.nvim/commit/5a454c91d77c8464dad6ef12e663618cd427ad9e))
+
+## [20.2.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.1.0...v20.2.0) (2026-11-13)
+
+
+### Features
+
+* **tools:** add `overwrite_file` tool ([#3512](https://github.com/olimorris/codecompanion.nvim/issues/3512)) ([e34bbda](https://github.com/olimorris/codecompanion.nvim/commit/e34bbdae7d9a5271329d6659e7c4ecd2e3c125c1))
+* **ui:** add a header to the chat ([#3494](https://github.com/olimorris/codecompanion.nvim/issues/3494)) ([ddf1929](https://github.com/olimorris/codecompanion.nvim/commit/ddf192986fea39c3fc0cb4d07d1e51b22d2a1d48))
+
+
+### Bug Fixes
+
+* **acp:** flush restored messages before handing the buffer back ([#3509](https://github.com/olimorris/codecompanion.nvim/issues/3509)) ([71795b4](https://github.com/olimorris/codecompanion.nvim/commit/71795b41e3cce4f4c38af53f8f092973346aac15))
+* **acp:** send queued message ([#3421](https://github.com/olimorris/codecompanion.nvim/issues/3421)) ([36587a0](https://github.com/olimorris/codecompanion.nvim/commit/36587a09d7afa65ca9970475b037e6c747afe7a0))
+* **http:** decompress DuckDuckGo search responses ([#3510](https://github.com/olimorris/codecompanion.nvim/issues/3510)) ([04ec639](https://github.com/olimorris/codecompanion.nvim/commit/04ec639167e721143d73242df2aff18145ebb10f))
+
+
+### Performance Improvements
+
+* many optimisations ([#3514](https://github.com/olimorris/codecompanion.nvim/issues/3514)) ([49d9763](https://github.com/olimorris/codecompanion.nvim/commit/49d97631720485b0e2c8e4a45140fcb679b1b487))
+
+## [20.1.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.0.1...v20.1.0) (2026-11-08)
+
+
+### Features
+
+* **acp:** customise the system prompt ([#3492](https://github.com/olimorris/codecompanion.nvim/issues/3492)) ([282a921](https://github.com/olimorris/codecompanion.nvim/commit/282a9210ea92169bb7708cf4e79a950fb5f754a4))
+* add `herdr-app` support ([#3500](https://github.com/olimorris/codecompanion.nvim/issues/3500)) ([85d0117](https://github.com/olimorris/codecompanion.nvim/commit/85d01170e11e6563f44e0c7993184adefa0826f5))
+* add `rex` support ([#3498](https://github.com/olimorris/codecompanion.nvim/issues/3498)) ([d0a8be3](https://github.com/olimorris/codecompanion.nvim/commit/d0a8be3c49e0b4d65a95a1eae46558fcd2728c65))
+* **chat:** better tool output ([#3478](https://github.com/olimorris/codecompanion.nvim/issues/3478)) ([052ad5a](https://github.com/olimorris/codecompanion.nvim/commit/052ad5ade662ea3e3a6b99bc39a6bf3ce1c42892))
+* **chat:** separate chat input from the conversation ([#3486](https://github.com/olimorris/codecompanion.nvim/issues/3486)) ([95dc20f](https://github.com/olimorris/codecompanion.nvim/commit/95dc20f0d2161803aa03903c0ea87b70110c07e7))
+* **slash_cmds:** add `tools` slash cmd ([#3473](https://github.com/olimorris/codecompanion.nvim/issues/3473)) ([6387171](https://github.com/olimorris/codecompanion.nvim/commit/6387171a2b44164566a9933e7a119683d034a919))
+
+
+### Bug Fixes
+
+* **chat:** keep the chat tab when closing a chat ([#3482](https://github.com/olimorris/codecompanion.nvim/issues/3482)) ([09b4b61](https://github.com/olimorris/codecompanion.nvim/commit/09b4b61b5d6af887cc144d43a901e4274a23850b))
+* **chat:** markdown rendering of tool calls and unify output ([#3493](https://github.com/olimorris/codecompanion.nvim/issues/3493)) ([b94c3aa](https://github.com/olimorris/codecompanion.nvim/commit/b94c3aabda4f227a8bcf29ec47fdfd10bbf57561))
+* **chat:** saving sessions with tool context ([#3468](https://github.com/olimorris/codecompanion.nvim/issues/3468)) ([799526f](https://github.com/olimorris/codecompanion.nvim/commit/799526fb35548c26e2dd74c3b282537bb8122a3b)), closes [#3407](https://github.com/olimorris/codecompanion.nvim/issues/3407)
+* **chat:** use pairing IDs for HTTP tool call references ([#3499](https://github.com/olimorris/codecompanion.nvim/issues/3499)) ([ef3d60b](https://github.com/olimorris/codecompanion.nvim/commit/ef3d60b581ef09e6bea327ea3fc2a609a51d973f))
+
+
+### Performance Improvements
+
+* **chat:** streamline tree-sitter and streaming ([#3485](https://github.com/olimorris/codecompanion.nvim/issues/3485)) ([8d3cf35](https://github.com/olimorris/codecompanion.nvim/commit/8d3cf350b79bb35b00da58dcc48dba656c36cfa7))
+
 ## [20.0.1](https://github.com/olimorris/codecompanion.nvim/compare/v20.0.0...v20.0.1) (2026-10-17)
 
 

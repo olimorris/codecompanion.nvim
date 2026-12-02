@@ -10,11 +10,12 @@ local _version
 
 -- Lazy load context_utils
 local context_utils
-local function get_context(bufnr, args)
+---@param opts { bufnr: number, args?: table }
+local function get_context(opts)
   if not context_utils then
     context_utils = require("codecompanion.utils.context")
   end
-  return context_utils.get(bufnr, args)
+  return context_utils.get(opts.bufnr, opts.args)
 end
 
 ---@class CodeCompanion
@@ -38,7 +39,7 @@ end
 ---@param args table
 ---@return nil
 CodeCompanion.inline = function(args)
-  local context = get_context(api.nvim_get_current_buf(), args)
+  local context = get_context({ bufnr = api.nvim_get_current_buf(), args = args })
   local inline = require("codecompanion.interactions.inline").new({ buffer_context = context })
   if not inline then
     return
@@ -80,7 +81,7 @@ end
 CodeCompanion.prompt = function(alias, args)
   local actions = require("codecompanion.action_palette")
 
-  local context = get_context(api.nvim_get_current_buf(), args)
+  local context = get_context({ bufnr = api.nvim_get_current_buf(), args = args })
   local prompt = actions.resolve_from_alias(alias, context)
 
   if not prompt then
@@ -98,7 +99,7 @@ CodeCompanion.add = function(args)
     return log:warn("Sending of code has been disabled")
   end
 
-  local context = get_context(api.nvim_get_current_buf(), args)
+  local context = get_context({ bufnr = api.nvim_get_current_buf(), args = args })
   local content = table.concat(context.lines, "\n")
 
   local chat = CodeCompanion.last_chat()
@@ -111,8 +112,7 @@ CodeCompanion.add = function(args)
     end
   end
 
-  chat:add_buf_message({
-    role = config.constants.USER_ROLE,
+  chat.prompt:add({
     content = string.format(
       "Here is some code from %s:\n%s\n",
       context.path,
@@ -120,6 +120,22 @@ CodeCompanion.add = function(args)
     ),
   })
   chat.ui:open()
+
+  vim.schedule(function()
+    local input = chat.ui.input
+    if not input or not input:is_visible() then
+      return
+    end
+
+    if config.display.chat.start_in_insert_mode then
+      input:focus()
+    else
+      local ok, err = pcall(api.nvim_set_current_win, input.winnr)
+      if not ok then
+        return log:error("Could not focus the chat input: %s", err)
+      end
+    end
+  end)
 end
 
 ---Carry out a code review on an agent's edits
@@ -153,7 +169,7 @@ CodeCompanion.chat = function(args)
   local acp_command
   local adapter
   local messages = args.messages or {}
-  local context = args.context or get_context(api.nvim_get_current_buf(), args)
+  local context = args.context or get_context({ bufnr = api.nvim_get_current_buf(), args = args })
 
   -- Set the adapter and model if provided
   if args.params and args.params.adapter then
@@ -214,7 +230,7 @@ end
 ---@return nil
 CodeCompanion.sessions = function()
   return require("codecompanion.interactions.chat.sessions").select({
-    buffer_context = get_context(api.nvim_get_current_buf()),
+    buffer_context = get_context({ bufnr = api.nvim_get_current_buf() }),
   })
 end
 
@@ -223,13 +239,14 @@ end
 CodeCompanion.chat_refresh_cache = function()
   require("codecompanion.interactions.chat.tools.filter").refresh_cache()
   require("codecompanion.interactions.chat.slash_commands.filter").refresh_cache()
+  require("codecompanion.adapters.utils").clear_cached_cmds()
   require("codecompanion.utils").notify("Refreshed the cache for all chat buffers", vim.log.levels.INFO)
 end
 
 ---Create a cmd
 ---@return nil
 CodeCompanion.cmd = function(args)
-  local context = get_context(api.nvim_get_current_buf(), args)
+  local context = get_context({ bufnr = api.nvim_get_current_buf(), args = args })
 
   local command = require("codecompanion.interactions.cmd").new({
     buffer_context = context,
@@ -300,7 +317,7 @@ CodeCompanion.toggle_chat = function(args)
   return require("codecompanion.interactions.chat").toggle({
     params = args and args.params,
     window_opts = args and args.window_opts,
-    context = get_context(api.nvim_get_current_buf()),
+    context = get_context({ bufnr = api.nvim_get_current_buf() }),
   })
 end
 
@@ -347,7 +364,7 @@ end
 
 ---Open, send to, or interact with a CLI agent
 ---@param prompt_or_opts? string|table A prompt string, or an opts table when no prompt is needed
----@param opts? { agent?: string, focus?: boolean, submit?: boolean, prompt?: boolean, width?: number, height?: number, args?: table }
+---@param opts? { agent?: string, focus?: boolean, submit?: boolean, prompt?: boolean, resume?: boolean, width?: number, height?: number, args?: table }
 ---@return nil
 CodeCompanion.cli = function(prompt_or_opts, opts)
   local prompt
@@ -365,24 +382,25 @@ CodeCompanion.cli = function(prompt_or_opts, opts)
       agent = opts.agent,
       args = opts.args,
       initial_content = prompt,
+      resume = opts.resume,
     })
   end
 
   local context
   if prompt then
-    context = get_context(api.nvim_get_current_buf(), opts.args)
+    context = get_context({ bufnr = api.nvim_get_current_buf(), args = opts.args })
   end
 
   local cli = require("codecompanion.interactions.cli")
   local instance
-  if prompt then
+  if prompt and not opts.resume then
     if opts.agent then
       instance = cli.find_by_agent(opts.agent) or cli.create({ agent = opts.agent })
     else
       instance = cli.last_cli() or cli.create()
     end
   else
-    instance = cli.create({ agent = opts.agent })
+    instance = cli.create({ agent = opts.agent, resume = opts.resume })
   end
 
   if not instance then
@@ -424,7 +442,7 @@ CodeCompanion.cli = function(prompt_or_opts, opts)
 end
 
 ---Report a turn event from a CLI agent's hook system
----@param opts { bufnr: number, event: "submitted"|"done" }
+---@param opts { bufnr: number, event: string, payload_path?: string }
 ---@return string
 CodeCompanion.cli_hook = function(opts)
   return require("codecompanion.interactions.cli").hook(opts)
@@ -442,7 +460,7 @@ end
 ---@param args table
 ---@return nil
 CodeCompanion.actions = function(args)
-  local context = get_context(api.nvim_get_current_buf(), args)
+  local context = get_context({ bufnr = api.nvim_get_current_buf(), args = args })
   return require("codecompanion.action_palette").launch(context, args)
 end
 
@@ -504,11 +522,11 @@ CodeCompanion.version = function()
 end
 
 ---Handle adapter configuration merging
----@param adapter_type string
----@param opts table
+---@param opts { adapter_type: string, adapters?: table }
 ---@return nil
-local function adapter_config(adapter_type, opts)
-  if opts and opts.adapters and opts.adapters[adapter_type] then
+local function adapter_config(opts)
+  local adapter_type = opts.adapter_type
+  if opts.adapters and opts.adapters[adapter_type] then
     if config.adapters[adapter_type].opts.show_presets then
       local adapters_util = require("codecompanion.adapters.utils")
       adapters_util.extend(config.adapters[adapter_type], opts.adapters[adapter_type])
@@ -517,6 +535,37 @@ local function adapter_config(adapter_type, opts)
         vim.tbl_deep_extend("keep", opts.adapters[adapter_type], { opts = config.adapters[adapter_type].opts })
     end
   end
+end
+
+---@return nil
+local function load_completion_provider()
+  local providers = require("codecompanion.providers")
+  local completion = providers.resolve_name(config.interactions.chat.opts.completion_provider)
+  local ok, err = pcall(require, "codecompanion.providers.completion." .. completion .. ".setup")
+  if not ok then
+    log:warn("Failed to load completion provider `%s`: %s", completion, err)
+  end
+end
+
+---Set up completion when the first prompt buffer opens, so the user's completion plugin isn't loaded at startup
+---@return nil
+local function setup_completion_provider()
+  local providers = require("codecompanion.providers")
+  local configured = config.interactions.chat.opts.completion_provider
+
+  -- coc.nvim calls into its source as it starts, which is before any prompt buffer exists
+  if configured == "coc" or (type(configured) == "function" and providers.is_coc_installed()) then
+    return load_completion_provider()
+  end
+
+  api.nvim_create_autocmd("FileType", {
+    group = api.nvim_create_augroup("codecompanion.completion_provider", { clear = true }),
+    pattern = config.constants.PROMPT_FILETYPES,
+    once = true,
+    callback = function()
+      load_completion_provider()
+    end,
+  })
 end
 
 ---Setup the plugin
@@ -528,8 +577,8 @@ CodeCompanion.setup = function(opts)
   -- Setup the plugin's config
   config.setup(opts)
 
-  adapter_config("acp", opts)
-  adapter_config("http", opts)
+  adapter_config({ adapter_type = "acp", adapters = opts.adapters })
+  adapter_config({ adapter_type = "http", adapters = opts.adapters })
 
   local cmds = require("codecompanion.commands")
   for _, cmd in ipairs(cmds) do
@@ -542,11 +591,7 @@ CodeCompanion.setup = function(opts)
 
   -- Load the main completion module first to register its autocmds
   require("codecompanion.providers.completion")
-  local completion = config.interactions.chat.opts.completion_provider
-  local ok, completion_module = pcall(require, "codecompanion.providers.completion." .. completion .. ".setup")
-  if not ok then
-    log:warn("Failed to load completion provider `%s`: %s", completion, completion_module)
-  end
+  setup_completion_provider()
 
   -- Set the log root
   log.set_root(log.new({
@@ -585,7 +630,7 @@ CodeCompanion.setup = function(opts)
         end
         local chat = CodeCompanion.last_chat()
         if chat and chat.ui:is_visible_non_curtab() then
-          chat.buffer_context = get_context(args.buf)
+          chat.buffer_context = get_context({ bufnr = args.buf })
           vim.schedule(function()
             CodeCompanion.close_last_chat()
             chat.ui:open({ toggled = true })

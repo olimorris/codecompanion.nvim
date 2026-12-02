@@ -69,6 +69,27 @@ local function spy_on_warnings()
 local function capture_warnings()
 ```
 
+**Explain every magic value.** A magic value is a literal whose meaning or order the code doesn't explain: a hand-written list of pairs, an index offset, a bare count, a sequence that only works in one order. Give each one its reason, taking the first option that fits: derive it in a loop, name it, or add a one-line comment saying what breaks if it changes. Prefer named fields to positional tables.
+
+```lua
+-- ❌ Is the order deliberate? What are the two numbers?
+local spans = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 }, { 0, 2 }, { 2, 0 }, { 2, 1 }, { 1, 2 }, { 2, 2 } }
+
+-- ✅ The name carries the order, and the fields say what each number is
+local spans_smallest_first = {}
+for size = 0, 2 do
+  for rows = 0, size do
+    for cols = 0, size do
+      if math.max(rows, cols) == size then
+        table.insert(spans_smallest_first, { rows = rows, cols = cols })
+      end
+    end
+  end
+end
+```
+
+Awkward code is acceptable only when an API forces it, such as Neovim's 0-indexed rows against Lua's 1-indexed tables. Give it a one-line comment naming that API. Rewrite awkward code no API forced.
+
 **Don't add banner or section-divider comments** to new files, and don't add a prose header block explaining the bug a file was written for. The tests themselves are the record.
 
 **Commented-out code does not get merged.** Delete it.
@@ -102,6 +123,8 @@ local function get_extracted_message()
 local function add_response(response, lines)
 ```
 
+**Read a public name at its call site.** Callers see `module.func(...)` or `object:method(...)`, so judge the name with the module or object in front of it. `subagents.patch` reads as patching subagents, and `subagents.cancel` reads as cancelling one, even when each is accurate inside its own file.
+
 **Boolean-returning helpers read as a question or a state:** `has_user_messages`, `is_visible`, `should_include`. Don't invent poetic predicates - `hidden_by_open_fence` is cleverer than it is clear; `is_inside_unclosed_fence` is not.
 
 ## 4. Functions and type annotations
@@ -113,35 +136,40 @@ local function add_response(response, lines)
 
 Positional parameters don't scale. Adding one means touching the signature, every call site, and every annotation. An `opts` table absorbs the new parameter in a single place, and call sites that don't care about it stay as they are.
 
-**Default to `opts` alone.** A leading positional is earned, not assumed. It has to be the single subject the function acts on, and it has to be stable enough that it will never be replaced or joined by a sibling - a `Chat`, a payload, the text being wrapped. Everything else goes in `opts`: `Chat:add_message(data, opts)`, `Client:send(payload, opts)`, `M.get_settings_key(chat, opts)`, `markdown.form_codeblock(content, opts)`.
+**Default to `opts` alone.** The one thing that may lead is the object the function operates on: `self`, a `Chat`, or a module's equivalent instance such as a `Background`, `Inline` or `DiffUI`. An object like that will never be replaced or joined by a sibling, so it stays positional: `add_system_prompt(chat, opts)`, `ask_sync(background, opts)`.
+
+Data never leads, even when it's what the function acts on - messages, content, a path, a buffer number, a tool's arguments. Data changes shape and gains siblings, so it goes in `opts`. A function with a single data parameter may take it positionally; once it needs a second, both go in `opts`.
 
 If you are weighing whether an argument qualifies, it doesn't. Put it in `opts`.
 
-The exception is a function whose signature its caller fixes: a `table.sort` comparator, an autocmd or keymap callback, a metamethod, a handler passed to a Neovim or libuv API.
+The exceptions are a trailing `callback`, which may stay positional, and a function whose signature its caller fixes: a `table.sort` comparator, an autocmd or keymap callback, a metamethod, a handler passed to a Neovim or libuv API.
 
 ```lua
 -- ❌ Three positionals, and a fourth means editing every caller
 function add_header(name, start_from, contents)
 
--- ✅ No subject, so `opts` is the only parameter
+-- ✅ No object, so `opts` is the only parameter
 ---@param opts? { name?: string, start_from?: number, contents?: string[] }
 function add_header(opts)
   opts = opts or {}
 
--- ❌ `ft` is data about the block, not a second subject
-function form_codeblock(content, ft)
+-- ❌ `messages` is data, not an object
+local function find_tool_call(messages, id)
 
--- ✅ `content` is the subject and will never be anything else
----@param opts? { ft?: string }
-function form_codeblock(content, opts)
-  opts = opts or {}
+-- ✅
+---@param opts { messages: CodeCompanion.Chat.Messages, id: string }
+local function find_tool_call(opts)
+
+-- ✅ `chat` is the object the function operates on
+---@param opts { tool: string, id: string }
+local function add_system_prompt(chat, opts)
 ```
 
 Normalise an optional table on the first line with `opts = opts or {}`, or with `vim.tbl_extend("force", opts or {}, { ... })` when you're layering defaults over it. Annotate the shape inline on the `@param` - `---@param opts? { auto_submit?: boolean }` - so callers can see the keys without opening the function.
 
 LuaCATS annotations are expected on public APIs.
 
-**A function description is exactly one line.** No multi-paragraph rationale, no usage examples, no "why we cache this" essays. If you can't summarise the function in one line, split the function.
+**A function description is exactly one line.** No multi-paragraph rationale, no usage examples, no "why we cache this" essays. If you can't summarise the function in one line, split the function. Every line of a doc block fits within 120 columns, counting the indent. StyLua doesn't wrap comments, so shorten the description rather than wrapping it.
 
 **Drop the description entirely when the name already says it,** and make sure the annotations match what the function does.
 
@@ -159,6 +187,30 @@ local function get_bufnr(chat)
 ```
 
 Don't annotate params with inline explanations - if a param needs explaining, rename it.
+
+### Return a table, not multiple values
+
+Lua adjusts extra return values without warning: `local x = f()` keeps only the first, and `return f()` passes every one of them up to the caller. A table names each value at the call site, gains a field in a single edit, and can be passed on whole.
+
+Name the table for the whole result and its fields for the parts, so the call site reads `found.target`, never `target.target`.
+
+The exception is the error pair: `return nil, err` and `local ok, result = pcall(...)` stay as they are.
+
+```lua
+-- ❌ The caller has to know the order, and a third value means editing every caller
+---@return string target, string full_target
+local function find_target(tool_call)
+  return target, full_target
+end
+
+-- ✅
+---@return { target: string, full_target: string }
+local function find_target(tool_call)
+  return { target = target, full_target = full_target }
+end
+
+local found = find_target(tool_call)
+```
 
 ## 5. Tests
 

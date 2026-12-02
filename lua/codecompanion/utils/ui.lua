@@ -1,4 +1,3 @@
-local async = require("plenary.async")
 local log = require("codecompanion.utils.log")
 
 local api = vim.api
@@ -20,6 +19,19 @@ local M = {}
 ---@field width? number Default width if not specified in window
 ---@field height? number Default height if not specified in window
 ---@field winbar? string Winbar text to display at the top of the window
+
+---Open a markdown float at the cursor, sized to its content and no wider than the current window
+---@param opts { lines: string[], title: string, focus_id: string, border?: string|string[], close_events?: string[] }
+---@return number, number The buffer and window numbers
+function M.create_hover(opts)
+  return vim.lsp.util.open_floating_preview(opts.lines, "markdown", {
+    -- Neovim drops the title from a float without a border
+    border = opts.border or (vim.o.winborder == "" and "single" or nil),
+    close_events = opts.close_events,
+    focus_id = opts.focus_id,
+    title = string.format(" %s ", opts.title),
+  })
+end
 
 ---Show a table of keymaps from the config in a float
 ---@param keymaps table<string, { modes?: table, description?: string, visible?: boolean }|false>
@@ -340,13 +352,12 @@ M.get_editor_height = function()
   return editor_height
 end
 
----@param items table
----@param format function
+---@param opts { items: table, format: function }
 ---@return table
-local function get_max_lengths(items, format)
+local function get_max_lengths(opts)
   local max_lengths = {}
-  for _, item in ipairs(items) do
-    local formatted = format(item)
+  for _, item in ipairs(opts.items) do
+    local formatted = opts.format(item)
     for i, field in ipairs(formatted) do
       local field_length = string.len(field)
       max_lengths[i] = math.max(max_lengths[i] or 0, field_length)
@@ -373,14 +384,13 @@ local function pad_string(str, max_length, padding)
   end
 end
 
----@param item table
----@param max_lengths table
+---@param opts { item: table, max_lengths: table }
 ---@return string
-local function pad_item(item, max_lengths)
+local function pad_item(opts)
   local padded_item = {}
-  for i, field in ipairs(item) do
-    if max_lengths[i] then -- Skip padding if there's no max length for this field
-      padded_item[i] = pad_string(field, max_lengths[i])
+  for i, field in ipairs(opts.item) do
+    if opts.max_lengths[i] then -- Skip padding if there's no max length for this field
+      padded_item[i] = pad_string(field, opts.max_lengths[i])
     else
       padded_item[i] = field
     end
@@ -394,14 +404,14 @@ end
 function M.action_palette_selector(items, opts)
   log:trace("Opening selector")
 
-  local max_lengths = get_max_lengths(items, opts.format)
+  local max_lengths = get_max_lengths({ items = items, format = opts.format })
 
   local select_opts = {
     prompt = opts.prompt,
     kind = "codecompanion.nvim",
     format_item = function(item)
       local formatted = opts.format(item)
-      return pad_item(formatted, max_lengths)
+      return pad_item({ item = formatted, max_lengths = max_lengths })
     end,
   }
 
@@ -521,11 +531,7 @@ function M.confirm(prompt, choices, opts)
   return vim.fn.confirm(prompt, formatted_choices, opts.default, opts.highlight_group)
 end
 
----Wait for user input via vim.ui.input, wrapped in plenary.async
----@param opts table Options for vim.ui.input
----@param callback fun(input: string|nil)
----@return nil
-M.input = async.wrap(function(opts, callback)
+local function prompt_for_input(opts, callback)
   --Ref: https://github.com/CopilotC-Nvim/CopilotChat.nvim/blob/7a8e238e36ea9e1df9d6309434a37bcdc15a9fae/lua/CopilotChat/utils.lua#L148
   local fn = function()
     vim.ui.input(opts, function(input)
@@ -542,6 +548,14 @@ M.input = async.wrap(function(opts, callback)
   else
     fn()
   end
-end, 2)
+end
+
+---Wait for user input via vim.ui.input, wrapped in plenary.async
+---@param opts table Options for vim.ui.input
+---@param callback fun(input: string|nil)
+---@return nil
+M.input = function(...)
+  return require("plenary.async").wrap(prompt_for_input, 2)(...)
+end
 
 return M
