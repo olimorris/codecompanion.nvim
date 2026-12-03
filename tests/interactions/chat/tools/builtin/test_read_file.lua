@@ -136,4 +136,23 @@ T["rejects a start_line beyond the end of the file"] = function()
   expect_error(output, "start_line")
 end
 
+T["asks before reading a file OUTSIDE the cwd in auto mode"] = function()
+  child.lua([[
+    _G.OUTSIDE_FILE = vim.fn.tempname()
+    vim.fn.writefile({ "alpha" }, _G.OUTSIDE_FILE)
+    require("codecompanion.interactions.chat.tools.approvals"):set_mode(tools.bufnr, { mode = "auto" })
+    require("codecompanion.interactions.chat.helpers.approval_prompt").request = function(_, request)
+      _G.prompted_with = request.prompt
+    end
+    tools:execute(chat, {
+      { ["function"] = { name = "read_file", arguments = vim.json.encode({ filepath = _G.OUTSIDE_FILE }) } },
+    })
+    vim.wait(1000, function()
+      return _G.prompted_with ~= nil
+    end)
+  ]])
+
+  h.expect_contains("is outside the current working directory", child.lua_get("_G.prompted_with"))
+end
+
 return T

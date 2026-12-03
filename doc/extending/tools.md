@@ -589,11 +589,13 @@ output = {
 
 ### Auto Mode
 
-In [Auto mode](/usage/chat-buffer/agents-tools#approval-modes), tools run without asking. A tool with `protect` or `require_cmd_approval` set in its config entry still goes through approval, where two `gates` can let it run without asking:
+In [Auto mode](/usage/chat-buffer/agents-tools#approval-modes), the user's [permission rules](/guides/tool-approvals#permission-rules) are checked first. Set `gates.permission_target(self, meta)` to say what they're checked against: `{ path = self.args.filepath }` for a tool that works on files, or `{ command = self.args.cmd }` for one that runs a command. A tool without it skips the rules.
+
+Otherwise, tools run without asking. A tool with `protect` or `require_cmd_approval` set in its config entry still goes through approval, where two `gates` can let it run without asking:
 
 | Gate | Description |
 | --- | --- |
-| `is_safe(self, meta)` | Returns `true` to run the tool without asking, as `run_command` does for its `safe_commands` |
+| `is_safe(self, meta)` | Returns `true` to run the tool without asking |
 | `judge_context(self, meta)` | Returns a plain English description of the call for the [LLM judge](/configuration/tools#llm-judge) to vet |
 
 `protect` turns both gates off, so the tool always asks. The judge only runs when it's enabled and the tool sets `opts.judge = true`. `require_cmd_approval` makes **Always accept** apply to a single command, as returned by `output.cmd_string`, rather than the whole tool.

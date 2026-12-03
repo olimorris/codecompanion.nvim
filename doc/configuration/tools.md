@@ -151,7 +151,7 @@ The approval options are:
 | `require_cmd_approval` | Approve each command rather than the tool as a whole |
 | `protect` | Always ask in Auto mode |
 | `judge` | Let the [LLM judge](#llm-judge) decide in Auto mode |
-| `safe_commands` | Commands that run without asking in Auto mode. `run_command` only |
+| `permissions` | Rules that allow, ask or deny in Auto mode. See [Permission Rules](/guides/tool-approvals#permission-rules) |
 
 The defaults for each built-in tool are listed in [Built-in Tools](/usage/chat-buffer/agents-tools#built-in-tools).
 
@@ -198,7 +198,7 @@ require("codecompanion").setup({
 
 ## LLM Judge
 
-In [Auto mode](/usage/chat-buffer/agents-tools#approval-modes), a command that isn't on the `run_command` safe list asks you first. The _LLM judge_ sits in between: a [background interaction](/guides/background-model) judges the action and only asks you when it's judged unsafe. To turn it on for `run_command`:
+In [Auto mode](/usage/chat-buffer/agents-tools#approval-modes), a command that isn't on the `run_command` allow list asks you first. The _LLM judge_ sits in between: a [background interaction](/guides/background-model) judges the action and only asks you when it's judged unsafe. To turn it on for `run_command`:
 
 ```lua
 require("codecompanion").setup({

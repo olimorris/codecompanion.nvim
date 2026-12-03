@@ -84,6 +84,9 @@ return {
       strict = true,
     },
   },
+  gates = {
+    permission_target = helpers.get_filepath_target,
+  },
   output = {
     ---@param self CodeCompanion.Tool.OverwriteFile
     ---@param meta { tools: CodeCompanion.Tools }

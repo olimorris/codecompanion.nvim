@@ -113,6 +113,9 @@ return {
       log:trace("[Create File Tool] on_exit handler executed")
     end,
   },
+  gates = {
+    permission_target = helpers.get_filepath_target,
+  },
   output = {
     ---Returns the command that will be executed
     ---@param self CodeCompanion.Tool.CreateFile

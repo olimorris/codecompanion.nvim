@@ -129,6 +129,7 @@ return {
     end,
   },
   gates = {
+    permission_target = helpers.get_filepath_target,
     ---The action handed to the background judge to vet in auto mode
     ---@param self CodeCompanion.Tool.DeleteFile
     ---@param meta { tools: CodeCompanion.Tools }
