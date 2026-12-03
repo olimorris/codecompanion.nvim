@@ -108,6 +108,18 @@ T["Permissions"]["denies a symlink whose TARGET matches a deny rule"] = function
   )
 end
 
+T["Permissions"]["asks for an allowed symlink when an INVALID rule is checked against its target"] = function()
+  h.eq(
+    "confirm",
+    child.lua_get([[(function()
+      local target = vim.fs.joinpath(_G.OUTSIDE, "id_rsa")
+      vim.fn.writefile({ "key" }, target)
+      assert(vim.uv.fs_symlink(target, vim.fs.joinpath(_G.TEST_CWD, "link.txt")))
+      return _G.check({ target = { path = "link.txt" }, general = { always_allow = { "link.txt", "{a" } } })
+    end)()]])
+  )
+end
+
 T["Permissions"]["asks for a symlink whose target is missing"] = function()
   h.eq(
     "confirm",

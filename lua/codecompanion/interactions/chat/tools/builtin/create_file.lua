@@ -114,7 +114,7 @@ return {
     end,
   },
   gates = {
-    permission_target = helpers.filepath_target,
+    permission_target = helpers.get_filepath_target,
   },
   output = {
     ---Returns the command that will be executed

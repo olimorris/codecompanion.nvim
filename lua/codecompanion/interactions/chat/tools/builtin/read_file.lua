@@ -171,7 +171,7 @@ return {
     },
   },
   gates = {
-    permission_target = tool_helpers.filepath_target,
+    permission_target = tool_helpers.get_filepath_target,
   },
   handlers = {
     ---@param self CodeCompanion.Tool.ReadFile

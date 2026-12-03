@@ -85,7 +85,7 @@ return {
     },
   },
   gates = {
-    permission_target = helpers.filepath_target,
+    permission_target = helpers.get_filepath_target,
   },
   output = {
     ---@param self CodeCompanion.Tool.OverwriteFile

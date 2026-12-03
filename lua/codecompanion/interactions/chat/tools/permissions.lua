@@ -132,18 +132,29 @@ local function check_path(opts)
   end
 
   local forms = vim.fn.uniq({ path, resolved })
-  local function match(list, values)
-    return match_list({ rules = opts.rules, list = list, subject = subject, values = values, matches = matches_path })
+  ---@param match_opts { list: string, values: string[] }
+  local function match(match_opts)
+    return match_list({
+      rules = opts.rules,
+      list = match_opts.list,
+      subject = subject,
+      values = match_opts.values,
+      matches = matches_path,
+    })
   end
 
-  local permission = match("always_deny", forms) or match("always_confirm", forms)
+  local permission = match({ list = "always_deny", values = forms })
+    or match({ list = "always_confirm", values = forms })
   if permission then
     return permission
   end
 
-  -- A symlink is only allowed when both it and its target are
-  local allowed = match("always_allow", { path })
-  if allowed and (resolved == path or match("always_allow", { resolved })) then
+  local allowed = match({ list = "always_allow", values = { path } })
+  if allowed and allowed.decision == "allow" and resolved ~= path then
+    -- A symlink is only allowed when its target is too
+    allowed = match({ list = "always_allow", values = { resolved } })
+  end
+  if allowed then
     return allowed
   end
 
@@ -179,16 +190,24 @@ local function check_command(opts)
 
   -- Every command in a chain is checked, so `ls; git push` can't slip past a rule for `git push`
   local commands = vim.tbl_map(vim.trim, vim.split(command, COMMAND_SEPARATORS))
-  local function match(list, values)
-    return match_list({ rules = rules, list = list, subject = subject, values = values, matches = matches_command })
+  ---@param match_opts { list: string, values: string[] }
+  local function match(match_opts)
+    return match_list({
+      rules = rules,
+      list = match_opts.list,
+      subject = subject,
+      values = match_opts.values,
+      matches = matches_command,
+    })
   end
 
-  local permission = match("always_deny", commands) or match("always_confirm", commands)
+  local permission = match({ list = "always_deny", values = commands })
+    or match({ list = "always_confirm", values = commands })
   if permission then
     return permission
   end
   if command ~= "" and not is_chained(command) then
-    return match("always_allow", { command })
+    return match({ list = "always_allow", values = { command } })
   end
 end
 
