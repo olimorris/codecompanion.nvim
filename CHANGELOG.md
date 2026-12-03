@@ -1,5 +1,20 @@
 # Changelog
 
+## [20.5.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.4.0...v20.5.0) (2026-12-03)
+
+
+### Features
+
+* **tools:** add pattern based permissions in auto mode ([#3495](https://github.com/olimorris/codecompanion.nvim/issues/3495)) ([d591c82](https://github.com/olimorris/codecompanion.nvim/commit/d591c8253176fd526293d4c2f67f8af69afbd021))
+
+
+### Bug Fixes
+
+* **chat:** keep buffer titles on one line ([#3542](https://github.com/olimorris/codecompanion.nvim/issues/3542)) ([8ac903e](https://github.com/olimorris/codecompanion.nvim/commit/8ac903ed075a37174fd56815abd4ebae13b89d6e))
+* **cli:** show status messages in Rex ([#3540](https://github.com/olimorris/codecompanion.nvim/issues/3540)) ([7c222ff](https://github.com/olimorris/codecompanion.nvim/commit/7c222ff79be6a484f8d479a7d4518162254b0d50))
+* **mcp:** pass env to ACP agents in the expected format ([#3457](https://github.com/olimorris/codecompanion.nvim/issues/3457)) ([564ca3f](https://github.com/olimorris/codecompanion.nvim/commit/564ca3f0986fc62965180883f2208dcd764fed40))
+* **utils:** build correct windows shell command ([#3544](https://github.com/olimorris/codecompanion.nvim/issues/3544)) ([041fa7a](https://github.com/olimorris/codecompanion.nvim/commit/041fa7a8fcb0a3d3639ff3583203c088b965cfed))
+
 ## [20.4.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.3.0...v20.4.0) (2026-11-29)
 
 
