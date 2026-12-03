@@ -2,6 +2,7 @@ local Approvals = require("codecompanion.interactions.chat.tools.approvals")
 local Queue = require("codecompanion.interactions.chat.tools.runtime.queue")
 local Runner = require("codecompanion.interactions.chat.tools.runtime.runner")
 local agent_loop = require("codecompanion.interactions.chat.agent_loop")
+local permissions = require("codecompanion.interactions.chat.tools.permissions")
 local tool_calls = require("codecompanion.interactions.chat.ui.tool_calls")
 
 local adapter_utils = require("codecompanion.adapters.utils")
@@ -266,9 +267,9 @@ function Orchestrator:_setup_handlers()
       end
       return nil
     end,
-    permission = function()
-      if self.tool and self.tool.gates and self.tool.gates.permission then
-        return self.tool.gates.permission(self.tool, { tools = self.tools })
+    permission_target = function()
+      if self.tool and self.tool.gates and self.tool.gates.permission_target then
+        return self.tool.gates.permission_target(self.tool, { tools = self.tools })
       end
       return nil
     end,
@@ -365,24 +366,33 @@ function Orchestrator:_requires_approval()
   return require_approval_before and true or false
 end
 
----Look up an explicit permission decision in auto mode
----@return "allow"|"confirm"|nil
----@return any? error
-function Orchestrator:_get_permission()
+---Apply the user's permission rules to the pending tool, in auto mode
+---@return CodeCompanion.Tools.Permission|nil
+function Orchestrator:_check_permissions()
   if Approvals:get_mode(self.tools.bufnr) ~= "auto" then
     return nil
   end
 
-  local ok, permission, err = pcall(self.gates.permission)
+  local ok, permission = pcall(function()
+    local target = self.gates.permission_target()
+    return target and permissions.check({ target = target, tool_opts = self.tool.opts })
+  end)
   if not ok then
-    err = permission
+    log:error("[Orchestrator::_check_permissions] Couldn't check `%s`: %s", self.tool.name, permission)
+    return { decision = "confirm", reason = "The permission rules couldn't be checked" }
   end
-  if err then
-    log:error("[Orchestrator::_get_permission] Permission check failed for `%s`: %s", self.tool.name, err)
-    return nil, err
-  end
-
   return permission
+end
+
+---Tell the LLM that a permission rule blocked the pending tool, then move on
+---@param permission CodeCompanion.Tools.Permission
+---@return nil
+function Orchestrator:_deny_tool(permission)
+  log:debug("[Orchestrator::_deny_tool] `%s` denied: %s", self.tool.name, permission.reason)
+  self.tools.chat:add_tool_output(self.tool, {
+    content = fmt("The user's permission rules blocked the `%s` tool: %s", self.tool.name, permission.reason),
+  })
+  return self:setup_next_tool()
 end
 
 ---Setup the tool to be executed
@@ -410,23 +420,25 @@ function Orchestrator:setup_next_tool(input)
   local cmd = self.tool.cmds[1]
   log:debug("[Orchestrator::setup_next_tool] `%s` tool", self.tool.name)
 
-  local permission, err = self:_get_permission()
-  if err then
-    self:error({ action = self.tool.args, error = err })
-    return
+  local permission = self:_check_permissions()
+  if permission and permission.decision == "deny" then
+    return self:_deny_tool(permission)
   end
 
   return self:_approve_tool({ cmd = cmd, input = input, permission = permission })
 end
 
 ---Apply the permission decision and approval rules before running the tool
----@param opts { cmd: function, input?: any, permission?: "allow"|"confirm" }
+---@param opts { cmd: function, input?: any, permission?: CodeCompanion.Tools.Permission }
 ---@return nil
 function Orchestrator:_approve_tool(opts)
-  if opts.permission == "confirm" then
-    return self:_prompt_for_approval(vim.tbl_extend("force", opts, { force_confirm = true }))
+  local permission = opts.permission
+  opts = { cmd = opts.cmd, input = opts.input }
+
+  if permission and permission.decision == "confirm" then
+    return self:_prompt_for_approval({ cmd = opts.cmd, input = opts.input, permission_reason = permission.reason })
   end
-  if opts.permission == "allow" then
+  if permission and permission.decision == "allow" then
     return self:execute_tool(opts)
   end
 
@@ -455,7 +467,7 @@ function Orchestrator:_approve_tool(opts)
 end
 
 ---Ask the user to approve the pending tool before it runs
----@param args { cmd: function, input?: any, reason?: string, force_confirm?: boolean }
+---@param args { cmd: function, input?: any, reason?: string, permission_reason?: string }
 ---@return nil
 function Orchestrator:_prompt_for_approval(args)
   local cmd, input = args.cmd, args.input
@@ -472,6 +484,9 @@ function Orchestrator:_prompt_for_approval(args)
   if args.reason and args.reason ~= "" then
     prompt = fmt('%s\n**Judge**: _"%s"_', prompt, markdown.escape_formatting(args.reason))
   end
+  if args.permission_reason then
+    prompt = fmt("%s\n**Permission**: %s", prompt, args.permission_reason)
+  end
 
   local labels = require("codecompanion.interactions.chat.tools.labels")
   require("codecompanion.interactions.chat.helpers.approval_prompt").request(self.tools.chat, {
@@ -479,7 +494,8 @@ function Orchestrator:_prompt_for_approval(args)
     id = self.id,
     name = self.tool.name,
     prompt = prompt,
-    choices = vim.list_extend(args.force_confirm and {} or {
+    -- Always accept is left out when a rule asked, as the rule would ask again next time regardless
+    choices = vim.list_extend(args.permission_reason and {} or {
       labels.build_choice("always_accept", function()
         Approvals:always(self.tools.bufnr, { cmd = self.output.cmd_string(), tool_name = self.tool.name })
         self:execute_tool({ cmd = cmd, input = input })

@@ -1,5 +1,6 @@
 local buf_utils = require("codecompanion.utils.buffers")
 local edit_target = require("codecompanion.interactions.chat.tools.builtin.edit_file.target")
+local helpers = require("codecompanion.interactions.chat.tools.builtin.helpers")
 local replace = require("codecompanion.interactions.chat.tools.builtin.edit_file.replace")
 
 local fmt = string.format
@@ -91,6 +92,9 @@ return {
       },
       strict = true,
     },
+  },
+  gates = {
+    permission_target = helpers.filepath_target,
   },
   handlers = {
     ---@param self CodeCompanion.Tool.EditFile

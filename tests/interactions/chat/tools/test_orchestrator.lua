@@ -192,7 +192,7 @@ T["tools only receive output that relates to their execution"] = function()
 end
 
 ---Queue a tool in auto mode, with the judge stubbed to reply with a canned verdict
----@param opts { verdict?: { safe: boolean, reason: string }, protect?: boolean, is_safe?: boolean, permission?: "allow"|"confirm" }
+---@param opts { verdict?: { safe: boolean, reason: string }, protect?: boolean, is_safe?: boolean, permissions?: table, mode?: string }
 local function setup_auto_mode(opts)
   local verdict = opts.verdict or { safe = false, reason = "not judged" }
   child.lua(
@@ -200,6 +200,7 @@ local function setup_auto_mode(opts)
       [[
     _G.executed = {}
     _G.prompted_with = nil
+    _G.prompted_choices = nil
     _G.judged_context = nil
 
     -- The judge, stubbed so no request is made. Registered under a module path
@@ -222,6 +223,7 @@ local function setup_auto_mode(opts)
               enabled = true,
               opts = {
                 judge = true,
+                permissions = %s,
                 protect = %s,
                 require_approval_before = true,
                 require_cmd_approval = true,
@@ -245,6 +247,7 @@ local function setup_auto_mode(opts)
                   },
                   opts = {
                     judge = true,
+                    permissions = %s,
                     protect = %s,
                     require_approval_before = true,
                     require_cmd_approval = true,
@@ -255,8 +258,8 @@ local function setup_auto_mode(opts)
                     end,
                   },
                   gates = {
-                    permission = function()
-                      return %s
+                    permission_target = function()
+                      return { command = "rm -rf /" }
                     end,
                     is_safe = function()
                       return %s
@@ -276,21 +279,24 @@ local function setup_auto_mode(opts)
     local chat, tools = h.setup_chat_buffer(cfg)
     _G.chat, _G.tools = chat, tools
 
-    require("codecompanion.interactions.chat.tools.approvals"):set_mode(tools.bufnr, { mode = "auto" })
+    require("codecompanion.interactions.chat.tools.approvals"):set_mode(tools.bufnr, { mode = %q })
 
     local ap = require("codecompanion.interactions.chat.helpers.approval_prompt")
     ap.request = function(_, opts)
       _G.prompted_with = opts.prompt
+      _G.prompted_choices = #opts.choices
     end
 
     _G.tools:execute(_G.chat, { { ["function"] = { name = "dangerous", arguments = "{}" } } })
     vim.wait(250)
   ]],
       vim.inspect(verdict),
+      vim.inspect(opts.permissions or {}),
       tostring(opts.protect == true),
+      vim.inspect(opts.permissions or {}),
       tostring(opts.protect == true),
-      vim.inspect(opts.permission),
-      tostring(opts.is_safe == true)
+      tostring(opts.is_safe == true),
+      opts.mode or "auto"
     )
   )
 end
@@ -328,43 +334,38 @@ end
 
 T["permissions"] = new_set()
 
-T["permissions"]["reports permission errors and continues queued tools"] = function()
-  child.lua([[
-    require("codecompanion.interactions.chat.tools.approvals"):set_mode(tools.bufnr, { mode = "auto" })
-    _G.permission_message_count = #chat.messages
-    tools:execute(chat, {
-      { id = "invalid_read", ["function"] = { name = "read_file", arguments = "{}" } },
-      { id = "valid_read", ["function"] = {
-        name = "read_file",
-        arguments = vim.json.encode({ filepath = vim.fs.joinpath(vim.uv.cwd(), "STYLE.md") }),
-      } },
-    })
-    assert(vim.wait(1000, function()
-      return #chat.messages >= _G.permission_message_count + 2 and chat.tool_orchestrator == nil
-    end), "read_file batch did not finish")
-  ]])
+T["permissions"]["a DENY rule skips the tool without prompting and tells the LLM why"] = function()
+  setup_auto_mode({ permissions = { always_deny = { "rm *" } } })
 
-  h.expect_contains("path", child.lua_get("chat.messages[_G.permission_message_count + 1].content"))
-  h.expect_contains(
-    "CodeCompanion Style Guide",
-    child.lua_get("chat.messages[_G.permission_message_count + 2].content")
-  )
+  h.eq({}, child.lua_get("_G.executed"))
+  h.eq(vim.NIL, child.lua_get("_G.prompted_with"))
+  h.expect_contains("matches the `always_deny` rule `rm *`", child.lua_get("chat.messages[#chat.messages].content"))
 end
 
-T["permissions"]["bypasses protection for an explicit allowance"] = function()
-  setup_auto_mode({ protect = true, permission = "allow" })
+T["permissions"]["a CONFIRM rule prompts for a safe command, WITHOUT always accept"] = function()
+  setup_auto_mode({ permissions = { always_confirm = { "rm" } }, is_safe = true })
+
+  h.eq({}, child.lua_get("_G.executed"))
+  h.eq(
+    "**Dangerous** rm -rf /\n**Permission**: `rm -rf /` matches the `always_confirm` rule `rm`",
+    child.lua_get("_G.prompted_with")
+  )
+  h.eq(3, child.lua_get("_G.prompted_choices"))
+end
+
+T["permissions"]["an ALLOW rule runs a protected tool without judging or prompting"] = function()
+  setup_auto_mode({ protect = true, permissions = { always_allow = { "rm -rf /" } } })
 
   h.eq({ "dangerous" }, child.lua_get("_G.executed"))
   h.eq(vim.NIL, child.lua_get("_G.judged_context"))
   h.eq(vim.NIL, child.lua_get("_G.prompted_with"))
 end
 
-T["permissions"]["requires confirmation even for a safe command"] = function()
-  setup_auto_mode({ permission = "confirm", is_safe = true })
+T["permissions"]["are ignored OUTSIDE auto mode"] = function()
+  setup_auto_mode({ mode = "ask", permissions = { always_deny = { "rm" } } })
 
-  h.eq({}, child.lua_get("_G.executed"))
-  h.eq(vim.NIL, child.lua_get("_G.judged_context"))
   h.eq("**Dangerous** rm -rf /", child.lua_get("_G.prompted_with"))
+  h.eq(4, child.lua_get("_G.prompted_choices"))
 end
 
 return T

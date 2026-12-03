@@ -304,8 +304,6 @@ The user is working on a %s machine. Please respond with system specific command
           path = "interactions.chat.tools.builtin.read_file",
           description = "Read a file in the current working directory",
           opts = {
-            always_allow = {}, -- Very-magic Vim regex patterns, matched against normalized absolute paths in auto mode
-            always_confirm = {},
             require_approval_before = true,
           },
         },
@@ -316,7 +314,9 @@ The user is working on a %s machine. Please respond with system specific command
             judge = false,
             require_approval_before = true,
             require_cmd_approval = true,
-            safe_commands = { "git status", "ls", "pwd" }, -- Commands which run without asking in auto mode
+            permissions = {
+              always_allow = { "git status", "ls", "pwd" }, -- Commands which run without asking in auto mode
+            },
             timeout = 300000, -- Timeout for commands (milliseconds) - 5 mins by default
           },
         },
@@ -348,6 +348,12 @@ The user is working on a %s machine. Please respond with system specific command
           approval_mode = "ask",
           max_output_tokens = 30000, -- Truncate a tool's output above this many tokens, or the model's limit if lower
           notify_on_approval = true, -- Notify the user when a tool requires approval?,
+          ---Glob rules for the paths that tools work on, in auto mode
+          permissions = {
+            always_allow = {}, -- Run without asking, even outside the cwd or for a protected tool
+            always_confirm = {}, -- Always ask first
+            always_deny = {}, -- Never run, telling the LLM why
+          },
           ---Tools and/or groups that are always loaded in a chat buffer
           ---@type string[]
           default_tools = {},
