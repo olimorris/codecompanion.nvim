@@ -10,6 +10,7 @@ ACP adapters connect CodeCompanion to an agent, such as Claude Code or Codex, ov
 
 | Adapter | Agent | Command |
 | --- | --- | --- |
+| `atomcode` | [AtomCode](#setup-atomcode) | `atomcode acp` |
 | `auggie_cli` | [Auggie CLI](#setup-auggie-cli-from-augment-code) | `auggie --acp` |
 | `cagent` | [Cagent](#setup-cagent) | `cagent acp basic_agent.yaml` |
 | `claude_code` | [Claude Code](#setup-claude-code) | `claude-agent-acp` |
@@ -360,6 +361,14 @@ require("codecompanion").setup({
 ```
 
 To hide individual adapters, see [Hiding Adapters](/configuration/adapters-http#hiding-adapters).
+
+## Setup: AtomCode
+
+[Install](https://github.com/atomgit_atomcode/atomcode) AtomCode so that `atomcode` is on your `PATH`, then sign in with `atomcode login` (or configure a provider in `~/.atomcode/config.toml`), and select the `atomcode` adapter.
+
+AtomCode's ACP server reports no authentication methods during `initialize`, so the adapter skips the ACP auth step and relies on the CLI's own credentials instead. The agent brings its own tools, approvals and context management over ACP.
+
+Because `atomcode acp` uses the same provider configuration as the rest of the CLI, an existing `atomcode -p "…"` setup needs no extra configuration to appear in CodeCompanion.
 
 ## Setup: Auggie CLI from Augment Code
 

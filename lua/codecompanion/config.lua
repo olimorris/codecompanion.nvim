@@ -48,6 +48,7 @@ local defaults = {
       },
     },
     acp = {
+      atomcode = "atomcode",
       auggie_cli = "auggie_cli",
       cagent = "cagent",
       claude_code = "claude_code",
