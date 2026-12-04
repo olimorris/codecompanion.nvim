@@ -276,6 +276,36 @@ T["ACP Connection"]["session/new stores config options metadata"] = function()
   h.eq(result.models.availableModels[1].modelId, "claude-opus")
 end
 
+T["ACP Connection"]["session_list clears a title the agent sent as null"] = function()
+  local result = child.lua([[
+    local connection = create_test_connection()
+    connection._state.handle = {}
+    connection._initialized = true
+    connection._authenticated = true
+    connection.session_id = "session"
+    connection.adapter_modified = test_adapter
+    function connection:send_rpc_request(request)
+      if request.method == "session/list" then
+        return {
+          sessions = {
+            { sessionId = "untitled", title = vim.NIL, updatedAt = "2026-01-01T00:00:00Z" },
+            { sessionId = "titled", title = "Fix the parser", updatedAt = "2026-01-01T00:00:00Z" },
+          },
+        }
+      end
+    end
+
+    local sessions = connection:session_list()
+    return {
+      untitled_title = sessions[1].title,
+      titled_title = sessions[2].title,
+    }
+  ]])
+
+  h.eq(nil, result.untitled_title)
+  h.eq("Fix the parser", result.titled_title)
+end
+
 T["ACP Connection"]["use_session restores the model of the session it switches back to"] = function()
   local result = child.lua([[
     local connection = create_init_connection()

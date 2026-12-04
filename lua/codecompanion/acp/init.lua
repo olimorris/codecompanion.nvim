@@ -427,6 +427,10 @@ function Connection:session_list(opts)
     end
 
     for _, session in ipairs(result.sessions or {}) do
+      -- Agents send null for an unset title, which decodes to vim.NIL
+      if session.title == vim.NIL then
+        session.title = nil
+      end
       table.insert(all_sessions, session)
       if #all_sessions >= max_sessions then
         break
