@@ -4,6 +4,7 @@ local goto_file = require("codecompanion.interactions.cli.goto_file")
 local keymaps = require("codecompanion.utils.keymaps")
 local log = require("codecompanion.utils.log")
 local markdown = require("codecompanion.utils.markdown")
+local mentions = require("codecompanion.interactions.cli.mentions")
 local registry = require("codecompanion.interactions.shared.registry")
 local utils = require("codecompanion.utils")
 local watch = require("codecompanion.interactions.shared.watch")
@@ -210,6 +211,7 @@ function CLI.create(args)
 
   -- Before the CLI's window exists, so the user's code window is the one recorded
   goto_file.track()
+  mentions.track()
 
   local bufnr = api.nvim_create_buf(false, true)
   api.nvim_buf_set_name(bufnr, string.format("[CodeCompanion CLI] %d", bufnr))

@@ -10,7 +10,7 @@ description: "Share context and send prompts from Neovim to CLI agents like Clau
 
 The _CLI interaction_ runs agents with a command-line interface, such as [Claude Code](https://docs.anthropic.com/en/docs/agents-and-tools/claude-code/overview) and [Codex](https://github.com/openai/codex), in a Neovim terminal.
 
-Sharing context with an agent in a terminal is slow: switch to it, type `@`, search for the file, or copy and paste a snippet. CodeCompanion sends context from the buffer you're in, in a few keystrokes.
+Sharing context with an agent in a terminal is slow: switch to it, type `@`, search for the file, or copy and paste a snippet. With CodeCompanion, type `#buffer` in the agent and it becomes a reference to the last file you were in.
 
 ## Starting an Agent
 
@@ -45,6 +45,28 @@ Or for a different agent:
 ```
 
 This starts the agent with its [resume_args](/configuration/cli#agents) added after its `args`, such as `claude --continue` or `codex resume --last`.
+
+## Typing Context
+
+Type editor context into the agent's prompt as you would in the chat buffer. `#buffer` followed by a space, or `#{buffer}`, becomes an `@path` reference to the last file you were in:
+
+```log
+❯ What does #selection do?
+❯ What does @lua/codecompanion/init.lua (lines 12-30) do?
+```
+
+| Editor context | Becomes |
+| --- | --- |
+| `#buffer` | The last file you were in |
+| `#buffers` | Every open file |
+| `#diagnostics` | A temporary file holding the diagnostics of the last file you were in |
+| `#line` | The last file you were in, with the line your cursor is on |
+| `#quickfix` | A temporary file holding the quickfix list, such as failing tests |
+| `#selection` | The last file you were in, with the lines you last selected |
+
+
+> [!NOTE]
+> `#selection` uses the last visual selection in that file, even after you've left visual mode
 
 ## Workflow
 
@@ -164,6 +186,8 @@ With a visual selection:
 
 > [!NOTE]
 > Agents such as Claude Code and Codex read `@path` references as files
+
+To type editor context straight into the agent, see [Typing Context](#typing-context).
 
 ### Prompts
 
