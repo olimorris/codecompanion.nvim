@@ -1,5 +1,17 @@
 # Changelog
 
+## [20.6.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.5.0...v20.6.0) (2026-12-04)
+
+
+### Features
+
+* **cli:** can use editor context in the CLI ([#3548](https://github.com/olimorris/codecompanion.nvim/issues/3548)) ([4280952](https://github.com/olimorris/codecompanion.nvim/commit/4280952b68a00f213c19f1783dd5e215d27f0dbb))
+
+
+### Bug Fixes
+
+* **acp:** clear session titles the agent sends as null ([#3547](https://github.com/olimorris/codecompanion.nvim/issues/3547)) ([e7e90e4](https://github.com/olimorris/codecompanion.nvim/commit/e7e90e4f42cfd1d6fb823464edf3fe239da8a031))
+
 ## [20.5.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.4.0...v20.5.0) (2026-12-03)
 
 
