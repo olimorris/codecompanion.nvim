@@ -7,6 +7,7 @@ local M = {}
 
 local MAX_WRAPPED_LINES = 2
 
+local editor_bufnr = nil ---@type number|nil
 local editor_winnr = nil ---@type number|nil
 
 ---@param bufnr number
@@ -17,7 +18,9 @@ end
 
 ---@return nil
 local function record_window()
-  if is_file_buffer(api.nvim_get_current_buf()) then
+  local bufnr = api.nvim_get_current_buf()
+  if is_file_buffer(bufnr) then
+    editor_bufnr = bufnr
     editor_winnr = api.nvim_get_current_win()
   end
 end
@@ -48,6 +51,19 @@ function M.get_code_window()
     if api.nvim_win_get_config(winnr).relative == "" and is_file_buffer(api.nvim_win_get_buf(winnr)) then
       return winnr
     end
+  end
+  return nil
+end
+
+---The file the user last edited, even when the agent has replaced it in its window
+---@return number|nil
+function M.get_code_buffer()
+  local winnr = M.get_code_window()
+  if winnr then
+    return api.nvim_win_get_buf(winnr)
+  end
+  if editor_bufnr and api.nvim_buf_is_valid(editor_bufnr) then
+    return editor_bufnr
   end
   return nil
 end

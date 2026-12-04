@@ -1,7 +1,9 @@
 local Diagnostics = require("codecompanion.interactions.shared.editor_context.diagnostics")
 local Quickfix = require("codecompanion.interactions.shared.editor_context.quickfix")
+local config = require("codecompanion.config")
 local files = require("codecompanion.utils.files")
 local goto_file = require("codecompanion.interactions.cli.goto_file")
+local log = require("codecompanion.utils.log")
 local utils = require("codecompanion.utils")
 
 local api = vim.api
@@ -17,19 +19,43 @@ end
 
 ---Write content that spans several lines to a file, as a newline would submit the agent's prompt
 ---@param opts { name: string, content: string }
----@return string
+---@return string|nil
 local function mention_temp_file(opts)
   local path = fmt("%s_%s.md", vim.fn.tempname(), opts.name)
-  files.write_to_path(path, opts.content)
+  local ok, err = pcall(files.write_to_path, path, opts.content)
+  if not ok then
+    log:error("Could not write the %s for the agent: %s", opts.name, err)
+    return nil
+  end
   return "@" .. path
 end
 
----Each mention renders the user's code window as text for the agent's prompt
----@type table<string, fun(code: { bufnr: number, winnr: number }): string|nil>
+---The cursor's line in the user's file, even when the agent has replaced it in its window
+---@param bufnr number
+---@return number
+local function get_cursor_line(bufnr)
+  local winnr = goto_file.get_code_window()
+  if winnr and api.nvim_win_get_buf(winnr) == bufnr then
+    return api.nvim_win_get_cursor(winnr)[1]
+  end
+  -- Neovim records where the cursor was when the buffer last left a window
+  return api.nvim_buf_get_mark(bufnr, '"')[1]
+end
+
+---Render a mention from the file the user last edited, leaving it as typed when there is none
+---@param render fun(bufnr: number): string|nil
+---@return fun(): string|nil
+local function from_code_buffer(render)
+  return function()
+    local bufnr = goto_file.get_code_buffer()
+    return bufnr and render(bufnr)
+  end
+end
+
+---Each mention renders part of the editor as text for the agent's prompt
+---@type table<string, fun(): string|nil>
 local MENTIONS = {
-  buffer = function(code)
-    return mention(code.bufnr)
-  end,
+  buffer = from_code_buffer(mention),
   buffers = function()
     local mentions = {}
     for _, bufnr in ipairs(api.nvim_list_bufs()) do
@@ -39,33 +65,33 @@ local MENTIONS = {
     end
     return table.concat(mentions, " ")
   end,
-  diagnostics = function(code)
-    if #vim.diagnostic.get(code.bufnr) == 0 then
-      utils.notify(fmt("No diagnostics in %s", mention(code.bufnr)), vim.log.levels.WARN)
+  diagnostics = from_code_buffer(function(bufnr)
+    if #vim.diagnostic.get(bufnr) == 0 then
+      utils.notify(fmt("No diagnostics in %s", mention(bufnr)), vim.log.levels.WARN)
       return nil
     end
     return mention_temp_file({
       name = "diagnostics",
-      content = Diagnostics.new({ buffer_context = { bufnr = code.bufnr } }):format(),
+      content = Diagnostics.new({ buffer_context = { bufnr = bufnr } }):format(),
     })
-  end,
-  line = function(code)
-    return fmt("%s (line %d)", mention(code.bufnr), api.nvim_win_get_cursor(code.winnr)[1])
-  end,
+  end),
+  line = from_code_buffer(function(bufnr)
+    return fmt("%s (line %d)", mention(bufnr), get_cursor_line(bufnr))
+  end),
   quickfix = function()
     local rendered = Quickfix.new({}):cli_render()
     return rendered and mention_temp_file({ name = "quickfix", content = rendered.block })
   end,
-  selection = function(code)
+  selection = from_code_buffer(function(bufnr)
     -- A buffer that has never had a selection reports row 0 for its marks
-    local start_row = api.nvim_buf_get_mark(code.bufnr, "<")[1]
-    local end_row = api.nvim_buf_get_mark(code.bufnr, ">")[1]
+    local start_row = api.nvim_buf_get_mark(bufnr, "<")[1]
+    local end_row = api.nvim_buf_get_mark(bufnr, ">")[1]
     if start_row == 0 then
-      utils.notify(fmt("No selection in %s", mention(code.bufnr)), vim.log.levels.WARN)
+      utils.notify(fmt("No selection in %s", mention(bufnr)), vim.log.levels.WARN)
       return nil
     end
-    return fmt("%s (lines %d-%d)", mention(code.bufnr), start_row, end_row)
-  end,
+    return fmt("%s (lines %d-%d)", mention(bufnr), start_row, end_row)
+  end),
 }
 
 local BACKSPACE_KEYS = {
@@ -121,12 +147,12 @@ end
 ---@param opts { bufnr: number, found: { name: string, typed_length: number } }
 ---@return boolean
 local function expand(opts)
-  local winnr = goto_file.get_code_window()
-  if not winnr then
+  -- Every mention shares the user's code, whether as a reference or in a file
+  if not config.can_send_code() then
     return false
   end
 
-  local rendered = MENTIONS[opts.found.name]({ bufnr = api.nvim_win_get_buf(winnr), winnr = winnr })
+  local rendered = MENTIONS[opts.found.name]()
   if not rendered or rendered == "" then
     return false
   end

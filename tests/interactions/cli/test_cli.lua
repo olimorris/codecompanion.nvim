@@ -310,15 +310,19 @@ T["CLI"]["create() resumes with the agent's resume_args after its args"] = funct
   h.eq({ "--model", "opus", "--continue" }, args)
 end
 
----@param opts { keys: string, setup?: string }
+---@param opts { keys: string, setup?: string, replace_window?: boolean }
 local function type_into_cli(opts)
   child.lua([[
     vim.cmd.edit("lua/codecompanion/init.lua")
   ]] .. (opts.setup or "") .. [[
     local instance = require("codecompanion.interactions.cli").create({ agent = "test_agent_a" })
-    instance.ui:open()
-    vim.api.nvim_set_current_win(instance.ui.winnr)
-  ]])
+    if ...
+      then vim.api.nvim_win_set_buf(0, instance.bufnr)
+    else
+      instance.ui:open()
+      vim.api.nvim_set_current_win(instance.ui.winnr)
+    end
+  ]], { opts.replace_window == true })
   child.cmd("startinsert")
   child.type_keys(opts.keys)
   return child.lua([[
@@ -338,6 +342,27 @@ end
 
 T["CLI"]["expands #{buffer} on its closing brace"] = function()
   h.eq("explain @lua/codecompanion/init.lua done", type_into_cli({ keys = "explain #{buffer}done" }))
+end
+
+T["CLI"]["expands #line when the agent has REPLACED the file in its window"] = function()
+  h.eq(
+    "explain @lua/codecompanion/init.lua (line 5) done",
+    type_into_cli({
+      keys = "explain #line done",
+      setup = [[vim.api.nvim_win_set_cursor(0, { 5, 0 })]],
+      replace_window = true,
+    })
+  )
+end
+
+T["CLI"]["DOES NOT expand #buffer when code CANNOT be sent"] = function()
+  local line = type_into_cli({
+    keys = "explain #buffer done",
+    setup = [[require("codecompanion.config").opts.send_code = false]],
+  })
+  child.lua([[require("codecompanion.config").opts.send_code = true]])
+
+  h.eq("explain #buffer done", line)
 end
 
 T["CLI"]["DOES NOT expand #buffer INSIDE a word"] = function()
