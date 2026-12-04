@@ -39,7 +39,7 @@ end
 
 ---The window the user last edited code in, or another showing a file if the agent has since taken it over
 ---@return number|nil
-local function get_code_window()
+function M.get_code_window()
   if editor_winnr and api.nvim_win_is_valid(editor_winnr) and is_file_buffer(api.nvim_win_get_buf(editor_winnr)) then
     return editor_winnr
   end
@@ -200,7 +200,7 @@ end
 ---@param opts { from_winnr: number }
 ---@return number|nil
 local function get_target_window(opts)
-  local code_winnr = get_code_window()
+  local code_winnr = M.get_code_window()
   local tabpage = api.nvim_get_current_tabpage()
   if
     code_winnr

@@ -165,6 +165,14 @@ With a visual selection:
 > [!NOTE]
 > Agents such as Claude Code and Codex read `@path` references as files
 
+**In the Agent's Terminal**
+
+Type `#buffer` and a space in the agent's terminal, and it becomes an `@path` reference to the last file you were in:
+
+```log
+❯ What does @your_file_path do?
+```
+
 ### Prompts
 
 For a longer prompt, open the _prompt input_:

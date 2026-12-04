@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 02
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 04
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*
@@ -5831,6 +5831,15 @@ With a visual selection:
 
 
   [!NOTE] Agents such as Claude Code and Codex read `@path` references as files
+**In the Agent's Terminal**
+
+Type `#buffer` and a space in the agent's terminal, and it becomes an `@path`
+reference to the last file you were in:
+
+>log
+    ❯ What does @your_file_path do?
+<
+
 
 PROMPTS
 

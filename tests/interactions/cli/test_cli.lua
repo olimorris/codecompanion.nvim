@@ -310,4 +310,32 @@ T["CLI"]["create() resumes with the agent's resume_args after its args"] = funct
   h.eq({ "--model", "opus", "--continue" }, args)
 end
 
+local function type_into_cli(text)
+  child.lua([[
+    vim.cmd.edit("lua/codecompanion/init.lua")
+    local instance = require("codecompanion.interactions.cli").create({ agent = "test_agent_a" })
+    instance.ui:open()
+    vim.api.nvim_set_current_win(instance.ui.winnr)
+  ]])
+  child.cmd("startinsert")
+  child.type_keys(text)
+  return child.lua([[
+    local bufnr = vim.api.nvim_get_current_buf()
+    local line = ""
+    vim.wait(500, function()
+      line = vim.trim(table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), ""))
+      return line:find("done$") ~= nil
+    end)
+    return line
+  ]])
+end
+
+T["CLI"]["expands #buffer into a mention of the code buffer"] = function()
+  h.eq("explain @lua/codecompanion/init.lua done", type_into_cli("explain #buffer done"))
+end
+
+T["CLI"]["DOES NOT expand #buffer INSIDE a word"] = function()
+  h.eq("explain a#buffer done", type_into_cli("explain a#buffer done"))
+end
+
 return T
