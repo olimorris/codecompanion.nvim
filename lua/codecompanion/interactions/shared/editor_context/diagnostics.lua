@@ -37,9 +37,9 @@ function EditorContext:_resolve_bufnr()
   return ctx and ctx.bufnr
 end
 
----Return all of the diagnostic information and code for the current buffer
----@return nil
-function EditorContext:chat_render()
+---Format the buffer's diagnostics, with the code each one points at
+---@return string
+function EditorContext:format()
   local severity = {
     [1] = "ERROR",
     [2] = "WARNING",
@@ -84,11 +84,15 @@ Code:
     )
   end
 
-  local content = string.format("Diagnostics for `%s`:\n\n%s", buf_info.path, table.concat(formatted, "\n\n"))
+  return string.format("Diagnostics for `%s`:\n\n%s", buf_info.path, table.concat(formatted, "\n\n"))
+end
 
+---Return all of the diagnostic information and code for the current buffer
+---@return nil
+function EditorContext:chat_render()
   self.Chat:add_message({
     role = config.constants.USER_ROLE,
-    content = content,
+    content = self:format(),
   }, { _meta = { source = "editor_context", tag = tags.DIAGNOSTICS }, visible = false })
 end
 

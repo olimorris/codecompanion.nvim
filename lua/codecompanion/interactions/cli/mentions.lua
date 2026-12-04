@@ -1,17 +1,84 @@
-local BufferContext = require("codecompanion.interactions.shared.editor_context.buffer")
+local Diagnostics = require("codecompanion.interactions.shared.editor_context.diagnostics")
+local Quickfix = require("codecompanion.interactions.shared.editor_context.quickfix")
+local files = require("codecompanion.utils.files")
 local goto_file = require("codecompanion.interactions.cli.goto_file")
+local utils = require("codecompanion.utils")
 
 local api = vim.api
+local fmt = string.format
 
 local M = {}
 
-local TRIGGER = "#buffer"
+---@param bufnr number
+---@return string
+local function mention(bufnr)
+  return "@" .. vim.fn.fnamemodify(api.nvim_buf_get_name(bufnr), ":.")
+end
+
+---Write content that spans several lines to a file, as a newline would submit the agent's prompt
+---@param opts { name: string, content: string }
+---@return string
+local function mention_temp_file(opts)
+  local path = fmt("%s_%s.md", vim.fn.tempname(), opts.name)
+  files.write_to_path(path, opts.content)
+  return "@" .. path
+end
+
+---Each mention renders the user's code window as text for the agent's prompt
+---@type table<string, fun(code: { bufnr: number, winnr: number }): string|nil>
+local MENTIONS = {
+  buffer = function(code)
+    return mention(code.bufnr)
+  end,
+  buffers = function()
+    local mentions = {}
+    for _, bufnr in ipairs(api.nvim_list_bufs()) do
+      if vim.bo[bufnr].buflisted and vim.bo[bufnr].buftype == "" and api.nvim_buf_get_name(bufnr) ~= "" then
+        table.insert(mentions, mention(bufnr))
+      end
+    end
+    return table.concat(mentions, " ")
+  end,
+  diagnostics = function(code)
+    if #vim.diagnostic.get(code.bufnr) == 0 then
+      utils.notify(fmt("No diagnostics in %s", mention(code.bufnr)), vim.log.levels.WARN)
+      return nil
+    end
+    return mention_temp_file({
+      name = "diagnostics",
+      content = Diagnostics.new({ buffer_context = { bufnr = code.bufnr } }):format(),
+    })
+  end,
+  line = function(code)
+    return fmt("%s (line %d)", mention(code.bufnr), api.nvim_win_get_cursor(code.winnr)[1])
+  end,
+  quickfix = function()
+    local rendered = Quickfix.new({}):cli_render()
+    return rendered and mention_temp_file({ name = "quickfix", content = rendered.block })
+  end,
+  selection = function(code)
+    -- A buffer that has never had a selection reports row 0 for its marks
+    local start_row = api.nvim_buf_get_mark(code.bufnr, "<")[1]
+    local end_row = api.nvim_buf_get_mark(code.bufnr, ">")[1]
+    if start_row == 0 then
+      utils.notify(fmt("No selection in %s", mention(code.bufnr)), vim.log.levels.WARN)
+      return nil
+    end
+    return fmt("%s (lines %d-%d)", mention(code.bufnr), start_row, end_row)
+  end,
+}
 
 local BACKSPACE_KEYS = {
   [vim.keycode("<BS>")] = true,
   [vim.keycode("<C-h>")] = true,
   ["\127"] = true,
 }
+
+-- Room for the longest `#{name` and the character before it
+local MAX_TYPED = 0
+for name in pairs(MENTIONS) do
+  MAX_TYPED = math.max(MAX_TYPED, #name + 3)
+end
 
 local namespace = nil ---@type number|nil
 local typed = ""
@@ -31,33 +98,40 @@ local function record_key(key)
   if BACKSPACE_KEYS[key] then
     typed = typed:sub(1, -2)
   elseif is_printable(key) then
-    -- Room for the trigger and the character before it
-    typed = (typed .. key):sub(-(#TRIGGER + 1))
+    typed = (typed .. key):sub(-MAX_TYPED)
   else
     typed = ""
   end
 end
 
----@return boolean
-local function is_trigger_typed()
-  return (" " .. typed):sub(-(#TRIGGER + 1)) == " " .. TRIGGER
+---A mention the key completes, either `#name` before a space or `#{name}` on its closing brace
+---@param key string
+---@return { name: string, typed_length: number }|nil
+local function find_mention(key)
+  local text = " " .. typed
+  local name = (key == " " and text:match("%s#(%l+)$")) or (key == "}" and text:match("%s#{(%l+)$"))
+  if not name or not MENTIONS[name] then
+    return nil
+  end
+  local prefix = key == "}" and "#{" or "#"
+  return { name = name, typed_length = #prefix + #name }
 end
 
----Replace the typed trigger in the agent's prompt with an `@` mention of the user's code buffer
----@param bufnr number
+---Replace the typed mention in the agent's prompt with what it renders
+---@param opts { bufnr: number, found: { name: string, typed_length: number } }
 ---@return boolean
-local function expand(bufnr)
+local function expand(opts)
   local winnr = goto_file.get_code_window()
   if not winnr then
     return false
   end
 
-  local rendered = BufferContext.new({ buffer_context = { bufnr = api.nvim_win_get_buf(winnr) } }):cli_render()
-  if not rendered then
+  local rendered = MENTIONS[opts.found.name]({ bufnr = api.nvim_win_get_buf(winnr), winnr = winnr })
+  if not rendered or rendered == "" then
     return false
   end
 
-  vim.fn.chansend(vim.bo[bufnr].channel, string.rep("\127", #TRIGGER) .. rendered.inline .. " ")
+  vim.fn.chansend(vim.bo[opts.bufnr].channel, string.rep("\127", opts.found.typed_length) .. rendered .. " ")
   return true
 end
 
@@ -74,10 +148,11 @@ local function on_key(key)
     typed_bufnr = bufnr
   end
 
-  if key == " " and is_trigger_typed() then
+  local found = find_mention(key)
+  if found then
     typed = ""
-    if expand(bufnr) then
-      -- Discard the space, as the mention already ends with one
+    if expand({ bufnr = bufnr, found = found }) then
+      -- Discard the key, as the expansion already ends with a space
       return ""
     end
   end
@@ -85,7 +160,7 @@ local function on_key(key)
   record_key(key)
 end
 
----Expand `#buffer` into an `@` mention as the user types it into a CLI agent
+---Expand mentions such as `#buffer` as the user types them into a CLI agent
 ---@return nil
 function M.track()
   if namespace then
