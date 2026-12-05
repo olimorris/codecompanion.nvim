@@ -56,6 +56,9 @@ end
 ---@return nil
 function M.invalidate(chat, opts)
   opts = opts or {}
+  if not vim.api.nvim_buf_is_valid(chat.bufnr) then
+    return
+  end
   for _, subagent in pairs(chat.subagents) do
     subagent.info.state = nil
     subagent.disconnected = opts.is_disconnected or nil

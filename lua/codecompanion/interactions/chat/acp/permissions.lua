@@ -107,6 +107,9 @@ function Permissions:_hand_back_prompt()
   if self.active or self.chat._turn_in_progress or self.chat._last_role == config.constants.USER_ROLE then
     return
   end
+  if not vim.api.nvim_buf_is_valid(self.chat.bufnr) then
+    return
+  end
   self.chat:ready_for_input()
 end
 
