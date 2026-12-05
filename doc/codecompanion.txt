@@ -7892,6 +7892,7 @@ Adapters built by the community:
 - Opper <https://github.com/olimorris/codecompanion.nvim/discussions/3487>
 - Venice.ai <https://github.com/olimorris/codecompanion.nvim/discussions/972>
 - Vertex AI <https://github.com/viespejo/cc-adapter-vertex-ai.nvim>
+- XiuAI <https://github.com/xiuai-labs/xiu-examples/tree/main/neovim-codecompanion>
 
 Raise issues and questions about them in their threads in the adapter
 discussions
