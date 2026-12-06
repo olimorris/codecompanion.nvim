@@ -26,9 +26,10 @@ end
 ---@param args table|string
 ---@return string[]
 function M.build_shell_command(args)
+  local is_windows = M.get_os() == "windows"
   return {
-    (M.os == "windows" and "cmd.exe" or "sh"),
-    M.os == "windows" and "/c" or "-c",
+    is_windows and "cmd.exe" or "sh",
+    is_windows and "/c" or "-c",
     type(args) == "table" and table.concat(args, " ") or args,
   }
 end

@@ -20,6 +20,7 @@
 
 local METHODS = require("codecompanion.acp.methods")
 local PromptBuilder = require("codecompanion.acp.prompt_builder")
+local Subagents = require("codecompanion.acp.subagents")
 local acp_adapter = require("codecompanion.adapters.acp")
 local adapter_utils = require("codecompanion.adapters.utils")
 local async = require("codecompanion.utils.async")
@@ -36,6 +37,7 @@ local DEFAULT_SYSTEM_PROMPT =
 local TIMEOUTS = {
   DEFAULT = 2e4, -- 20 seconds
   RESPONSE_POLL = 10, -- 10ms
+  TEARDOWN = 2e3, -- 2 seconds
 }
 
 local api = vim.api
@@ -52,13 +54,14 @@ local uv = vim.uv
 ---@field chat? CodeCompanion.Chat
 ---@field pending_responses table<number, CodeCompanion.ACP.Connection.PendingResponse>
 ---@field session_id string|nil
+---@field subagents CodeCompanion.ACP.Subagents
 ---@field _agent_info {agentCapabilities: ACP.agentCapabilities, authMethods: ACP.authMethods, protocolVersion: number}|nil
 ---@field _initialized boolean
 ---@field _authenticated boolean
 ---@field _active_prompt CodeCompanion.ACP.PromptBuilder|nil
 ---@field _state {handle: table, id_gen: CodeCompanion.JsonRPC.IdGenerator, line_buffer: CodeCompanion.JsonRPC.LineBuffer}
 ---@field _loading_session boolean|nil
----@field _on_session_update function|nil
+---@field _on_session_update fun(update: table, opts?: { session_id: string })|nil
 ---@field _config_options table[] Raw configOptions from the agent
 ---@field _session_config_options table<string, table[]> The configOptions of each session, restored when switching back to it
 ---@field _in_flight table<string, CodeCompanion.ACP.Connection.InFlight> Establishment steps currently underway
@@ -113,9 +116,11 @@ function Connection.new(args)
     _in_flight = {},
     _initialized = false,
     _pending_callbacks = {},
+    _pending_permissions = {},
     _session_config_options = {},
     _state = { handle = nil, id_gen = jsonrpc.IdGenerator.new(), line_buffer = jsonrpc.LineBuffer.new() },
   }, { __index = Connection }) ---@cast self CodeCompanion.ACP.Connection
+  self.subagents = Subagents.new({ connection = self })
 
   return self
 end
@@ -209,7 +214,14 @@ function Connection:_initialize()
     return true
   end
 
-  local initialized = self:send_rpc_request(METHODS.INITIALIZE, self.adapter_modified.parameters)
+  local params = vim.deepcopy(self.adapter_modified.parameters)
+  if config.adapters.acp.opts.subagents then
+    params.clientCapabilities = vim.tbl_extend("force", params.clientCapabilities or {}, {
+      subagents = vim.empty_dict(),
+    })
+  end
+
+  local initialized = self:send_rpc_request({ method = METHODS.INITIALIZE, params = params })
   if not initialized then
     log:error("[acp::_initialize] Failed to initialize")
     return false
@@ -296,7 +308,7 @@ function Connection:_authenticate()
       method_id = method_id or (auth_methods[1] and auth_methods[1].id)
 
       if method_id then
-        local ok = self:send_rpc_request(METHODS.AUTHENTICATE, { methodId = method_id })
+        local ok = self:send_rpc_request({ method = METHODS.AUTHENTICATE, params = { methodId = method_id } })
         if not ok then
           log:error("[acp::_authenticate] Failed to authenticate with method %s", method_id)
           return false
@@ -368,6 +380,15 @@ function Connection:can_list_sessions()
     or false
 end
 
+---Check if the agent supports session/close
+---@return boolean
+function Connection:can_close_session()
+  local capabilities = self._agent_info and self._agent_info.agentCapabilities
+  local session_capabilities = capabilities and capabilities.sessionCapabilities
+  -- Agents send null for a capability they don't support, which decodes to vim.NIL
+  return type(session_capabilities) == "table" and type(session_capabilities.close) == "table"
+end
+
 ---Check if the agent supports session/load
 ---@return boolean
 function Connection:can_load_session()
@@ -396,12 +417,20 @@ function Connection:session_list(opts)
       params.cursor = cursor
     end
 
-    local result = self:send_rpc_request(METHODS.SESSION_LIST, params)
+    local result = self:send_rpc_request({
+      method = METHODS.SESSION_LIST,
+      params = params,
+      timeout = self.adapter_modified.defaults.timeout or TIMEOUTS.DEFAULT,
+    })
     if not result then
       break
     end
 
     for _, session in ipairs(result.sessions or {}) do
+      -- Agents send null for an unset title, which decodes to vim.NIL
+      if session.title == vim.NIL then
+        session.title = nil
+      end
       table.insert(all_sessions, session)
       if #all_sessions >= max_sessions then
         break
@@ -416,7 +445,7 @@ end
 
 ---Load an existing session by ID
 ---@param session_id string
----@param opts? { on_session_update?: fun(update: table) }
+---@param opts? { on_session_update?: fun(update: table, opts?: { session_id: string }) }
 ---@return boolean success
 function Connection:load_session(session_id, opts)
   opts = opts or {}
@@ -427,6 +456,7 @@ function Connection:load_session(session_id, opts)
   end
 
   self.session_id = session_id
+  self.subagents:forget()
   self._loading_session = true
   self._on_session_update = opts.on_session_update
 
@@ -434,6 +464,7 @@ function Connection:load_session(session_id, opts)
     self.session_id = nil
     self._loading_session = nil
     self._on_session_update = nil
+    self.subagents:forget()
     return false
   end
 
@@ -540,10 +571,10 @@ function Connection:_establish_session()
   end
 
   if self.session_id and can_load then
-    local loaded_session = self:send_rpc_request(
-      METHODS.SESSION_LOAD,
-      vim.tbl_extend("force", session_args, { sessionId = self.session_id })
-    )
+    local loaded_session = self:send_rpc_request({
+      method = METHODS.SESSION_LOAD,
+      params = vim.tbl_extend("force", session_args, { sessionId = self.session_id }),
+    })
     if loaded_session then
       apply_session_metadata({ session_data = loaded_session, source = "Loaded session" })
     else
@@ -552,7 +583,7 @@ function Connection:_establish_session()
   end
 
   if not self.session_id or not can_load then
-    local new_session = self:send_rpc_request(METHODS.SESSION_NEW, session_args)
+    local new_session = self:send_rpc_request({ method = METHODS.SESSION_NEW, params = session_args })
     if not new_session or not new_session.sessionId then
       log:error("[acp::_establish_session] Failed to create session")
       return false
@@ -619,16 +650,15 @@ function Connection:start_agent_process()
 end
 
 ---If called inside an async coroutine, yields until the response arrives, or fallback to sync
----@param method string
----@param params table
+---@param opts { method: string, params: table, timeout?: number }
 ---@return table|nil
-function Connection:send_rpc_request(method, params)
+function Connection:send_rpc_request(opts)
   if not self._state.handle then
     return nil
   end
 
   local id = self._state.id_gen:next()
-  local request = jsonrpc.request(id, method, params)
+  local request = jsonrpc.request(id, opts.method, opts.params)
 
   if not self:write_message(self.methods.encode(request) .. "\n") then
     return nil
@@ -638,11 +668,20 @@ function Connection:send_rpc_request(method, params)
   if coroutine.running() then
     return async.wait(function(callback)
       self._pending_callbacks[id] = callback
+      if opts.timeout then
+        vim.defer_fn(function()
+          if self._pending_callbacks[id] == callback then
+            self._pending_callbacks[id] = nil
+            log:error("[acp::send_rpc_request] Request timeout ID %s", id)
+            callback(nil)
+          end
+        end, opts.timeout)
+      end
     end)
   end
 
   -- Sync fallback
-  return self:wait_for_rpc_response(id)
+  return self:wait_for_rpc_response({ id = id, timeout = opts.timeout })
 end
 
 ---Send a result response to the ACP process
@@ -663,23 +702,23 @@ function Connection:send_error(id, message, code)
 end
 
 ---Wait for a specific response ID
----@param id number
+---@param opts { id: number, timeout?: number }
 ---@return nil
-function Connection:wait_for_rpc_response(id)
+function Connection:wait_for_rpc_response(opts)
   local start_time = uv.hrtime()
-  local timeout = (self.adapter_modified.defaults.timeout or TIMEOUTS.DEFAULT) * 1e6 -- Nanoseconds to milliseconds
+  local timeout = (opts.timeout or self.adapter_modified.defaults.timeout or TIMEOUTS.DEFAULT) * 1e6 -- Nanoseconds to milliseconds
 
   while uv.hrtime() - start_time < timeout do
     vim.wait(TIMEOUTS.RESPONSE_POLL)
 
-    if self.pending_responses[id] then
-      local result, err = unpack(self.pending_responses[id])
-      self.pending_responses[id] = nil
+    if self.pending_responses[opts.id] then
+      local result, err = unpack(self.pending_responses[opts.id])
+      self.pending_responses[opts.id] = nil
       return err and nil or result
     end
   end
 
-  log:error("[acp::wait_for_rpc_response] Request timeout ID %s", id)
+  log:error("[acp::wait_for_rpc_response] Request timeout ID %s", opts.id)
   return nil
 end
 
@@ -699,6 +738,17 @@ end
 ---Disconnect and clean up the ACP process
 ---@return nil
 function Connection:disconnect()
+  -- Let the agent clean up its session (e.g. OpenCode removes unprompted ones) before it's killed
+  if self.session_id and self:is_ready() and self:can_close_session() then
+    pcall(function()
+      self:send_rpc_request({
+        method = METHODS.SESSION_CLOSE,
+        params = { sessionId = self.session_id },
+        timeout = TIMEOUTS.TEARDOWN,
+      })
+    end)
+  end
+
   assert(self._state.handle):kill("sigterm")
 end
 
@@ -796,31 +846,50 @@ end
 ---@private
 local DISPATCH = {
   [METHODS.SESSION_UPDATE] = function(self, m)
-    if m.params.update and m.params.update.sessionUpdate == "available_commands_update" then
-      self:handle_available_commands_update(m.params.sessionId, m.params.update.availableCommands)
-    elseif m.params.update and m.params.update.sessionUpdate == "config_option_update" then
-      self:handle_config_option_update(m.params.sessionId, m.params.update.configOptions)
-    elseif m.params.update and m.params.update.sessionUpdate == "session_info_update" then
+    local update = m.params.update
+    if
+      update
+      and self.subagents:handle_session_update({
+        session_id = m.params.sessionId,
+        update = update,
+        is_replayed = self._loading_session == true,
+      })
+    then
+      return
+    end
+
+    if update and update.sessionUpdate == "available_commands_update" then
+      self:handle_available_commands_update(m.params.sessionId, update.availableCommands)
+    elseif update and update.sessionUpdate == "config_option_update" then
+      self:handle_config_option_update(m.params.sessionId, update.configOptions)
+    elseif update and update.sessionUpdate == "session_info_update" then
       -- Ref: https://agentclientprotocol.com/rfds/session-info-update
       local chat = self:get_chat(m.params.sessionId)
-      if chat and m.params.update.title and type(m.params.update.title) == "string" then
-        chat:set_title(m.params.update.title)
+      if chat and update.title and type(update.title) == "string" then
+        chat:set_title(update.title)
       end
-    elseif m.params.update and m.params.update.sessionUpdate == "usage_update" then
+    elseif update and update.sessionUpdate == "usage_update" then
       local chat = self:get_chat(m.params.sessionId)
-      if chat and m.params.update.used then
-        chat.tokens = m.params.update.used
+      if chat and update.used then
+        chat.tokens = update.used
       end
     elseif self._loading_session and self._on_session_update then
-      self._on_session_update(m.params.update)
+      self._on_session_update(update)
     elseif self._active_prompt then
-      self._active_prompt:handle_session_update(m.params.update)
+      self._active_prompt:handle_session_update(update)
     end
   end,
   [METHODS.SESSION_REQUEST_PERMISSION] = function(self, m)
     if self._active_prompt then
-      self._active_prompt:handle_permission_request(m.id, m.params)
+      return self._active_prompt:handle_permission_request(m.id, m.params)
     end
+
+    -- A background subagent keeps working, and asking, after the prompt turn has ended
+    local request = self:build_permission_request({ id = m.id, params = m.params })
+    if not self.chat then
+      return request.respond(nil, true)
+    end
+    self.chat.acp_permissions:push(request)
   end,
   [METHODS.FS_READ_TEXT_FILE] = function(self, m)
     self:handle_fs_read_text_file_request(m.id, m.params)
@@ -839,7 +908,7 @@ function Connection:handle_incoming_request_or_notification(notification)
 
   local sid = notification.params and notification.params.sessionId
   local is_request = notification.id ~= nil
-  if sid and self.session_id and sid ~= self.session_id then
+  if sid and self.session_id and not self.subagents:is_known_session(sid) then
     if is_request then
       return self:send_error(notification.id, "invalid sessionId", jsonrpc.errors.INVALID_PARAMS)
     end
@@ -877,11 +946,56 @@ function Connection:write_message(data)
   return true
 end
 
----Check if params target the active session
+---Check if params target the active session or one of its subagents
 ---@param params table
----@return boolean valid true if an active session exists and sessionId matches it
+---@return boolean
 function Connection:_has_valid_session_id(params)
-  return self.session_id ~= nil and params.sessionId == self.session_id
+  return self.session_id ~= nil and self.subagents:is_known_session(params.sessionId)
+end
+
+---Build a permission request that answers the agent at most once
+---@param opts { id: number, params: table }
+---@return table
+function Connection:build_permission_request(opts)
+  local id, params = opts.id, opts.params
+  local request = {
+    id = id,
+    session_id = params.sessionId,
+    tool_call = params.toolCall,
+    options = params.options or {},
+  }
+
+  request.is_pending = function()
+    return self._pending_permissions[id] == request
+  end
+
+  request.respond = function(option_id, cancelled)
+    -- A cancelled subagent's request is answered for the user, so a later click on its prompt must not answer again
+    if not request.is_pending() then
+      return
+    end
+    self._pending_permissions[id] = nil
+
+    local outcome = { outcome = "selected", optionId = option_id }
+    if cancelled or not option_id then
+      outcome = { outcome = "cancelled" }
+    end
+    self:send_result(id, { outcome = outcome })
+  end
+
+  self._pending_permissions[id] = request
+  return request
+end
+
+---Answer a session's outstanding permission requests as cancelled
+---@param session_id string
+---@return nil
+function Connection:cancel_permission_requests(session_id)
+  for _, request in pairs(self._pending_permissions) do
+    if request.session_id == session_id then
+      request.respond(nil, true)
+    end
+  end
 end
 
 ---Handle fs/read_text_file requests
@@ -1040,6 +1154,11 @@ function Connection:handle_process_exit(code, signal)
   self._pending_callbacks = {}
   self.pending_responses = {}
   self.session_id = nil
+  self._pending_permissions = {}
+  self.subagents:forget({ is_disconnected = true })
+  if self.chat then
+    self.chat.acp_permissions:cancel_all()
+  end
 
   if self._active_prompt and self._active_prompt.handle_done then
     pcall(function()
@@ -1156,10 +1275,10 @@ function Connection:set_config_option(config_id, value)
   end
 
   -- Ref: https://agentclientprotocol.com/protocol/session-config-options#from-the-client
-  local result = self:send_rpc_request(METHODS.SESSION_SET_CONFIG_OPTION, {
-    sessionId = self.session_id,
-    configId = config_id,
-    value = value,
+  local result = self:send_rpc_request({
+    method = METHODS.SESSION_SET_CONFIG_OPTION,
+    params = { sessionId = self.session_id, configId = config_id, value = value },
+    timeout = self.adapter_modified.defaults.timeout or TIMEOUTS.DEFAULT,
   })
 
   if not result then
@@ -1173,6 +1292,19 @@ function Connection:set_config_option(config_id, value)
 
   log:debug("[acp::set_config_option] Changed %s to %s", config_id, value)
   return true
+end
+
+---Apply an ACP upsert to a record, leaving an omitted field unchanged and clearing one sent as null
+---@param opts { record: table, update: table, fields: string[] }
+---@return nil
+function Connection.apply_upsert(opts)
+  for _, field in ipairs(opts.fields) do
+    if opts.update[field] == vim.NIL then
+      opts.record[field] = nil
+    elseif opts.update[field] ~= nil then
+      opts.record[field] = opts.update[field]
+    end
+  end
 end
 
 ---Flatten session config options

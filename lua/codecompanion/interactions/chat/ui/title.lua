@@ -40,7 +40,7 @@ function M.get_title_line(ui)
   end
 
   local title = get_title({ chat_bufnr = ui.chat_bufnr, position = "buffer" })
-  return title and ("# " .. title) or nil
+  return title and ("# " .. title:gsub("[\r\n]+", " ")) or nil
 end
 
 ---Add the H1 to lines bound for the chat buffer, beneath any settings, returning its 0-based row

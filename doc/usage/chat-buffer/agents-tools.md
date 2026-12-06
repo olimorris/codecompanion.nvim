@@ -55,6 +55,7 @@ The `@{agent}` group is CodeCompanion's agent mode. It has its own system prompt
 - [get_changed_files](#get-changed-files)
 - [get_diagnostics](#get-diagnostics)
 - [grep_search](#grep-search)
+- [overwrite_file](#overwrite-file)
 - [read_file](#read-file)
 - [run_command](#run-command)
 
@@ -74,6 +75,7 @@ The `@{files}` group carries out file operations in the current working director
 - [file_search](#file-search)
 - [get_changed_files](#get-changed-files)
 - [grep_search](#grep-search)
+- [overwrite_file](#overwrite-file)
 - [read_file](#read-file)
 
 To use it:
@@ -129,6 +131,7 @@ The built-in tools work with any adapter and model that [supports tool use](#com
 | [get_diagnostics](#get-diagnostics) | Get LSP diagnostics for a file |
 | [grep_search](#grep-search) | Search for text in files |
 | [memory](#memory) | Store and retrieve information across conversations |
+| [overwrite_file](#overwrite-file) | Replace the whole content of a buffer or file |
 | [read_file](#read-file) | Read all or part of a file |
 | [run_command](#run-command) | Run shell commands |
 | [search_help](#search-help) | Search the CodeCompanion docs |
@@ -345,6 +348,25 @@ require("codecompanion").setup({
 })
 ```
 
+### overwrite_file
+
+> [!NOTE]
+> By default, you confirm the change in a diff before it's written
+
+The LLM replaces the whole content of an existing buffer or file. It suits rewrites, where [edit_file](#edit-file) would need many small replacements:
+
+```md
+Use @{overwrite_file} to rewrite #buffer as a Lua module
+```
+
+The file must already exist. A file that's open in Neovim is overwritten in its buffer and saved, and any other file keeps its CRLF line endings.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `require_approval_before` | `false` | Require approval before showing the diff |
+| `require_confirmation_after` | `true` | Require confirmation of the diff before the file is overwritten |
+| `file_size_limit_mb` | `2` | Files larger than this aren't overwritten |
+
 ### read_file
 
 The LLM reads all or part of a file, using an absolute path or one relative to the current working directory. This gives it context from files you haven't shared:
@@ -373,7 +395,7 @@ The LLM is instructed to flag a command that runs a test suite. CodeCompanion th
 | --- | --- | --- |
 | `judge` | `false` | Let the [LLM judge](/configuration/tools#llm-judge) decide in Auto mode |
 | `require_approval_before` | `true` | Require approval before running a command |
-| `safe_commands` | `{ "git status", "ls", "pwd" }` | Commands that run without asking in Auto mode |
+| `permissions` | `{ always_allow = { "git status", "ls", "pwd" } }` | [Rules](/guides/tool-approvals#commands) for commands in Auto mode |
 | `timeout` | `300000` | Milliseconds before a command is terminated |
 
 ### search_help
@@ -450,7 +472,7 @@ Press `gty` in the chat buffer to choose how tools are approved:
 | Mode | Description |
 | --- | --- |
 | Ask | Approve each tool before it runs |
-| Auto | Tools run without asking, apart from protected tools and commands that aren't on your safe list |
+| Auto | Tools run without asking, apart from protected tools, commands that aren't on your allow list and files outside the current working directory |
 | YOLO | Everything runs without asking |
 
 Every chat buffer starts in Ask. To start in a different mode:
@@ -489,7 +511,7 @@ require("codecompanion").setup({
 })
 ```
 
-In Auto mode, `run_command` asks first unless the command is on its safe list:
+In Auto mode, `run_command` asks first unless the command is on its allow list:
 
 ```lua
 require("codecompanion").setup({
@@ -498,7 +520,9 @@ require("codecompanion").setup({
       tools = {
         ["run_command"] = {
           opts = {
-            safe_commands = { "git status", "git diff", "make test" },
+            permissions = {
+              always_allow = { "git status", "git diff", "make test" },
+            },
           },
         },
       },
@@ -507,16 +531,18 @@ require("codecompanion").setup({
 })
 ```
 
-A command is safe if it starts with an entry on the list, so `git status` also covers `git status --short`. **A command that chains, nests or redirects, with `;`, `&`, `|`, `>`, `<`, `$(`, a backtick or a new line, is never treated as safe.**
+A command is allowed if it starts with an entry on the list, so `git status` also covers `git status --short`. **A command that chains, nests or redirects, with `;`, `&`, `|`, `>`, `<`, `$(`, a backtick or a new line, is never allowed.**
 
 > [!IMPORTANT]
 > An entry covers every flag the command accepts. Only add commands whose flags can't write files or run other programs: `git diff --output=notes.txt` writes a file and `rg --pre` runs one
 
-If you've enabled the [LLM judge](/configuration/tools#llm-judge), it decides on commands that aren't on the safe list instead of asking you.
+If you've enabled the [LLM judge](/configuration/tools#llm-judge), it decides on commands that aren't on the allow list instead of asking you.
+
+[Permission rules](/guides/tool-approvals#permission-rules) can also block or always ask about files and commands, and let a file outside the current working directory through.
 
 A [prompt library](/configuration/prompt-library#options) item can start its chat buffer in a given mode with `opts.approval_mode = "auto"`.
 
-Approval modes also apply to ACP agents. In Auto mode, reads, searches, edits and fetches are approved, and everything else asks. Any shell command is checked against the `run_command` safe list, even when the agent labels it as a read or a search.
+Approval modes also apply to ACP agents. In Auto mode, reads, searches, edits and fetches are approved, and everything else asks. Any shell command is checked against the `run_command` allow list, even when the agent labels it as a read or a search. Other permission rules don't apply to agents.
 
 > [!WARNING]
 > YOLO mode runs every tool, including protected ones, without asking. Only use it where you can recover from lost data, as you're responsible for any damage it causes

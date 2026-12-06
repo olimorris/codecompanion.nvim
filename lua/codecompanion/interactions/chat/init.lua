@@ -4,6 +4,7 @@
 
 ---@class CodeCompanion.Chat
 ---@field acp_connection? CodeCompanion.ACP.Connection The ACP session ID and connection
+---@field acp_permissions CodeCompanion.Chat.ACPPermissions ACP permission requests awaiting the user, shared by every turn
 ---@field adapter CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter The adapter to use for the chat
 ---@field aug number The ID for the autocmd group
 ---@field buffer_context table The context of the buffer that the chat was initiated from
@@ -22,11 +23,13 @@
 ---@field id number The unique identifier for the chat (internal use only)
 ---@field intro_message? string The welcome message that is displayed in the chat buffer
 ---@field messages? CodeCompanion.Chat.Messages The messages in the chat buffer
+---@field messages_to_subagents table<string, table> The ACP session's messages to its subagents, by message ID
 ---@field opts CodeCompanion.ChatArgs Store all arguments in this table
 ---@field prompt CodeCompanion.Chat.Prompt Where the user writes their prompt, in the chat buffer or the input
 ---@field parsers { markdown: vim.treesitter.LanguageTree, yaml?: vim.treesitter.LanguageTree } Tree-sitter parsers attached to the chat buffer
 ---@field session_id string An identifier for the life of the chat buffer (designed for external use)
 ---@field settings? table The settings that are used in the adapter of the chat buffer
+---@field subagents table<string, CodeCompanion.Chat.ACPSubagent> ACP subagents by their session ID
 ---@field subscribers table The subscribers to the chat buffer
 ---@field title? string The title of the chat buffer
 ---@field tokens? number|table The tokens reported by the adapter
@@ -147,7 +150,9 @@ local function create_chat_buf()
     pcall(vim.treesitter.start, bufnr)
   end)
 
-  if config.interactions.chat.opts.completion_provider == "default" then
+  if
+    require("codecompanion.providers").resolve_name(config.interactions.chat.opts.completion_provider) == "default"
+  then
     vim.bo[bufnr].omnifunc = "v:lua.require'codecompanion.providers.completion.default.omnifunc'.omnifunc"
   end
 
@@ -619,9 +624,11 @@ function Chat.new(args)
     id = id,
     intro_message = args.intro_message or config.display.chat.intro_message,
     messages = args.messages or {},
+    messages_to_subagents = {},
     opts = args,
     session_id = fmt("codecompanion-%d-%d", os.time(), id),
     status = "",
+    subagents = {},
     title = args.title,
     tool_call_marks = {},
     tool_calls = { acp = {}, http = {} },
@@ -629,6 +636,8 @@ function Chat.new(args)
     _status = {},
   }, { __index = Chat })
   ---@cast self CodeCompanion.Chat
+  -- A subagent's request can outlive the turn that queued it, so every turn in the chat shares one queue
+  self.acp_permissions = require("codecompanion.interactions.chat.acp.permissions").new(self)
 
   self.bufnr = create_chat_buf()
   self.aug = api.nvim_create_augroup(CONSTANTS.AUTOCMD_GROUP .. ":" .. self.bufnr, { clear = false })
@@ -863,22 +872,33 @@ function Chat:change_model(args)
     return adapters.set_model({ acp_connection = self.acp_connection, adapter = self.adapter, model = args.model })
   end
 
+  local function announce()
+    self:update_metadata()
+    utils.fire("ChatModel", {
+      adapter = adapters.make_safe(self.adapter),
+      bufnr = self.bufnr,
+      model = args.model,
+    })
+  end
+
+  if self.adapter.type == "acp" then
+    -- Inside a coroutine the connection yields for the agent's reply, rather than blocking the editor
+    require("codecompanion.utils.async").sync(function()
+      apply()
+      announce()
+    end)()
+    return self
+  end
+
   if self.adapter.type == "http" then
     self.settings.model = args.model
     self.adapter = apply()
 
     self:set_system_prompt()
     self:apply_settings()
-  elseif self.adapter.type == "acp" then
-    apply()
   end
 
-  self:update_metadata()
-  utils.fire("ChatModel", {
-    adapter = adapters.make_safe(self.adapter),
-    bufnr = self.bufnr,
-    model = args.model,
-  })
+  announce()
 
   return self
 end
@@ -1990,6 +2010,8 @@ function Chat:clear()
   self.header_line = 1
   self.messages = {}
   self.context_items = {}
+  self.messages_to_subagents = {}
+  self.subagents = {}
   self.tool_call_marks = {}
   self.tool_calls = { acp = {}, http = {} }
 

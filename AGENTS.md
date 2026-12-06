@@ -1,13 +1,13 @@
 # CodeCompanion.nvim
 
-This is a Neovim plugin written in Lua, which allows developers to code with LLMs and agents from within Neovim. Tests use Mini.Test with child processes. Always run the full test suite after changes and ensure all tests pass before considering work complete.
+This is a Neovim plugin written in Lua, which allows developers to code with LLMs and agents from within Neovim. Tests use Mini.Test with child processes. Before considering work complete, follow `.codecompanion/skills/codecompanion-reviewing-changes/SKILL.md`, which ends with the full test suite passing.
 
 ## Commands
 
 - `make format` - StyLua (120 cols, 2 spaces). Run before committing.
 - `make test` - full test suite (Mini.Test)
 - `make test_file FILE=path` - targeted tests
-- `make docs` - regenerate vimdoc. Run this after changing any docs pages. Read `.codecompanion/skills/writing-docs/SKILL.md` before editing anything in `doc/`
+- `make docs` - regenerate vimdoc. Run this after changing any docs pages. Read `.codecompanion/skills/codecompanion-writing-docs/SKILL.md` before editing anything in `doc/`
 
 ## Code conventions
 
@@ -39,7 +39,7 @@ Core: `lua/codecompanion/`
 - **Harness:** for HTTP adapters, CodeCompanion is the harness - system prompt, tools, approvals, context management and the agent loop. ACP adapters bring their own harness, which is why the built-in tools are HTTP-only
 - **Tool call parity:** in the chat buffer, HTTP and ACP tool calls look and behave identically: the summary line, `K` details and approval prompt. Build changes through the shared `interactions/chat/ui/tool_calls.lua` so both adapter types get them
 - **Agent loop** (`interactions/chat/agent_loop.lua`): response → run tools (`tools/orchestrator.lua`) → send output back, repeating until the LLM responds without a tool call. Stop and Cancel end the loop; Reject sends the rejection to the LLM and the loop carries on
-- **Tools** (`interactions/chat/tools/builtin/`): `ask_questions`, `run_command`, `read_file`, `create_file`, `delete_file`, `edit_file/`, `grep_search`, `file_search`, `web_search`, `fetch_webpage`, `memory`, `get_changed_files`, `get_diagnostics`, `cmd_tool` (factory for custom command tools)
+- **Tools** (`interactions/chat/tools/builtin/`): `ask_questions`, `run_command`, `read_file`, `create_file`, `delete_file`, `edit_file/`, `overwrite_file`, `grep_search`, `file_search`, `web_search`, `fetch_webpage`, `memory`, `get_changed_files`, `get_diagnostics`, `cmd_tool` (factory for custom command tools)
 - **Slash Commands** (`interactions/chat/slash_commands/builtin/`): `/acp_session_options`, `/buffer`, `/command`, `/compact`, `/fetch`, `/file`, `/file-from-url`, `/fork`, `/help`, `/mcp`, `/mcp-prompts`, `/now`, `/rename`, `/resume`, `/rules`, `/save`, `/share`, `/skills`, `/skills-group`, `/symbols`, `/tools`
 - **Editor Context** (`interactions/chat/editor_context/`): `buffer`, `buffers`, `diagnostics`, `diff`, `messages`, `quickfix`, `selection`, `terminal`, `viewport`
 - **Config:** `config.lua` - tool groups (`agent`, `files`), adapter defaults, all settings

@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 November 11
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 04
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*
@@ -2041,8 +2041,8 @@ behave like this:
 
   delete_file             Asks, for each file     -
 
-  create_file, edit_file  Runs                    Asks you to confirm the
-                                                  change
+  create_file, edit_file, Runs                    Asks you to confirm the
+  overwrite_file                                  change
 
   file_search,            Runs                    -
   get_changed_files,                              
@@ -2069,11 +2069,11 @@ command or file**. Approving `make format` doesn't approve `make test`.
 
 
 
-After `create_file` or `edit_file` produces a change, you're asked to confirm
-it. Small diffs are shown in the chat buffer and larger ones open in a floating
-window, which `gv` opens on demand. The same `g1` to `g4` keymaps apply, except
-that Cancel only discards this change. Always accept here means later edits
-from that tool in this chat are written without a diff.
+After `create_file`, `edit_file` or `overwrite_file` produces a change, you're
+asked to confirm it. Small diffs are shown in the chat buffer and larger ones
+open in a floating window, which `gv` opens on demand. The same `g1` to `g4`
+keymaps apply, except that Cancel only discards this change. Always accept here
+means later edits from that tool in this chat are written without a diff.
 
 These keymaps are shared across CodeCompanion and can be changed under
 `interactions.shared.keymaps`. See |codecompanion-keymaps|.
@@ -2089,10 +2089,11 @@ Press `gty` in the chat buffer to choose a mode for that chat:
   Ask                                 Only the tools that don't require
                                       approval, as in the table above
 
-  Auto                                Everything except run_command,
-                                      which asks unless the command is on
-                                      its safe list, and protected tools
-                                      such as delete_file
+  Auto                                Everything except protected tools
+                                      such as delete_file, run_command
+                                      unless the command is on its allow
+                                      list, and files outside the current
+                                      working directory
 
   YOLO                                Everything
   -----------------------------------------------------------------------
@@ -2122,12 +2123,122 @@ To start every chat buffer in a different mode:
   [!WARNING] YOLO runs every tool without asking, including `delete_file` and any
   shell command. Only use it where you can recover from lost data
 
+PERMISSION RULES ~
+
+In Auto mode, `permission rules` decide what happens to a tool call before
+anything else. There are three lists:
+
+  -----------------------------------------------------------------------
+  List                                What happens
+  ----------------------------------- -----------------------------------
+  always_deny                         The tool doesn't run, and the LLM
+                                      is told which rule blocked it
+
+  always_confirm                      You're asked every time, without
+                                      the option to always accept
+
+  always_allow                        The tool runs without asking, even
+                                      if it's protected
+  -----------------------------------------------------------------------
+**Rules only apply in Auto mode.** Ask and YOLO ignore them. In Auto mode, a
+tool call is checked in this order, and the first match decides:
+
+1. `always_deny` blocks it
+2. `always_confirm` asks, even if you've pressed Always accept for that tool before
+3. `always_allow` runs it, skipping `protect` and the |codecompanion--letting-an-llm-judge-commands|
+4. A file outside the current working directory asks
+5. The usual approval options decide
+
+A rule that isn't a valid glob asks, and so does a symlink whose target is
+missing.
+
+
+PATHS
+
+Rules in `tools.opts.permissions` apply to every tool that works on a file:
+`read_file`, `create_file`, `edit_file`, `overwrite_file` and `delete_file`. A
+tool's own `opts.permissions` adds rules for that tool alone. To block every
+`.env` file, and ask before any edit to a lock file:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        chat = {
+          tools = {
+            ["edit_file"] = {
+              opts = {
+                permissions = {
+                  always_confirm = { "**/*.lock" },
+                },
+              },
+            },
+            opts = {
+              permissions = {
+                always_deny = { "**/.env", "~/.ssh/**" },
+              },
+            },
+          },
+        },
+      },
+    })
+<
+
+Both sets of rules are checked, so a tool's `always_allow` can't override a
+general `always_deny`. Rules are globs:
+
+- `*` matches within a folder and `**` matches any number of folders
+- A rule starting with `/` or `~` is an absolute path
+- A rule starting with `**` matches anywhere on your machine
+- Any other rule is relative to the current working directory, so `secrets/*` only covers the project's own `secrets` folder
+
+A file outside the current working directory asks first, unless an
+`always_allow` rule matches it. A symlink is checked as both the link and the
+file it points to: deny and confirm apply if either matches, and allow only if
+both do. A symlink whose target is missing always asks.
+
+
+COMMANDS
+
+`run_command` checks its own `opts.permissions` against the command instead,
+and path rules don't apply to it. By default, `always_allow` holds `git
+status`, `ls` and `pwd`, and your list replaces it:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        chat = {
+          tools = {
+            ["run_command"] = {
+              opts = {
+                permissions = {
+                  always_allow = { "git status", "git diff", "ls", "npm run *" },
+                  always_confirm = { "git push" },
+                  always_deny = { "rm -rf *" },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+<
+
+An entry covers any arguments after it, so `git push` also covers `git push
+origin main`, and `*` matches any text. A command that chains, nests or
+redirects, with `;`, `&`, `|`, `<`, `>`, `$(`, a backtick or a new line, is
+never allowed. Every command in the chain is still checked against
+`always_deny` and `always_confirm`, so `ls && git push` asks.
+
+
+  [!NOTE] `safe_commands` is the old name for `always_allow`. It still works, and
+  replaces `always_allow` when set
+
 SCENARIOS ~
 
 
 EDITING FREELY, ASKING BEFORE COMMANDS
 
-Auto mode already does this, and asks before deletions too. Emptying the safe
+Auto mode already does this, and asks before deletions too. Emptying the allow
 list makes every shell command ask. Alternatively, stay in Ask mode and remove
 the prompts you don't want:
 
@@ -2140,7 +2251,9 @@ the prompts you don't want:
           tools = {
             ["run_command"] = {
               opts = {
-                safe_commands = {},
+                permissions = {
+                  always_allow = {},
+                },
               },
             },
             opts = {
@@ -2201,8 +2314,8 @@ buffer you do:
 
 NEVER ASKING FOR CERTAIN COMMANDS
 
-In Auto mode, a command on the `run_command` safe list runs without asking. The
-default list is `git status`, `ls` and `pwd`, and your list replaces it:
+In Auto mode, a command on the `run_command` allow list runs without asking.
+The default list is `git status`, `ls` and `pwd`, and your list replaces it:
 
 >lua
     require("codecompanion").setup({
@@ -2211,7 +2324,9 @@ default list is `git status`, `ls` and `pwd`, and your list replaces it:
           tools = {
             ["run_command"] = {
               opts = {
-                safe_commands = { "git status", "git diff", "ls", "make test" },
+                permissions = {
+                  always_allow = { "git status", "git diff", "ls", "make test" },
+                },
               },
             },
           },
@@ -2221,28 +2336,80 @@ default list is `git status`, `ls` and `pwd`, and your list replaces it:
 <
 
 An entry covers any arguments after it, so `make test` also covers `make test
-FILE=tests/test_chat.lua`. A command containing `;`, `&`, `|`, `<`, `>`, `$(`,
-a backtick or a new line is never safe.
+FILE=tests/test_chat.lua`. See |codecompanion--commands| for wildcards and
+chained commands.
 
 
   [!IMPORTANT] Only add commands whose flags can't write files or run other
   programs - `git diff --output=notes.txt` writes a file
-The safe list is ignored in Ask mode. There, press `g1` the first time a
+The allow list is ignored in Ask mode. There, press `g1` the first time a
 command is proposed and it won't be asked about again in that chat.
 
 
-ALWAYS ASKING BEFORE DELETING
+KEEPING THE LLM AWAY FROM SECRETS
 
-`delete_file` is `protected` by default, so it asks in both Ask and Auto mode.
-A protected tool behaves in Auto mode as it does in Ask. To protect another
-tool, such as `run_command` so that even safe commands ask:
+Add the files to the general `always_deny` list, so no file tool touches them
+in Auto mode:
 
 >lua
     require("codecompanion").setup({
       interactions = {
         chat = {
           tools = {
-            ["run_command"] = {
+            opts = {
+              permissions = {
+                always_deny = { "**/.env", "**/*.pem", "~/.ssh/**", "~/.aws/**" },
+              },
+            },
+          },
+        },
+      },
+    })
+<
+
+The LLM is told which rule blocked the call. A shell command such as `cat .env`
+isn't a file tool, so add it to `run_command`'s own `always_deny` list or leave
+`run_command` asking.
+
+
+READING FILES OUTSIDE THE PROJECT
+
+In Auto mode, a file tool asks before touching a file outside the current
+working directory. To let the LLM read your notes without asking, but not edit
+them:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        chat = {
+          tools = {
+            ["read_file"] = {
+              opts = {
+                permissions = {
+                  always_allow = { "~/notes/**" },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+<
+
+
+ALWAYS ASKING BEFORE DELETING
+
+`delete_file` is `protected` by default, so it asks in both Ask and Auto mode.
+A protected tool behaves in Auto mode as it does in Ask, unless an
+`always_allow` rule matches the call. To protect another tool, such as
+`read_file` so that every read asks:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        chat = {
+          tools = {
+            ["read_file"] = {
               opts = {
                 protect = true,
               },
@@ -2258,10 +2425,10 @@ tool, such as `run_command` so that even safe commands ask:
 
 LETTING AN LLM JUDGE COMMANDS
 
-In Auto mode, a command that isn't on the safe list asks you. The `judge` sends
-it to a background LLM first, which runs it if it's judged safe and only asks
-you if it isn't. The judge's reason is shown in the prompt. To turn it on for
-`run_command`:
+In Auto mode, a command that isn't on the allow list asks you. The `judge`
+sends it to a background LLM first, which runs it if it's judged safe and only
+asks you if it isn't. The judge's reason is shown in the prompt. To turn it on
+for `run_command`:
 
 >lua
     require("codecompanion").setup({
@@ -2372,14 +2539,19 @@ Agents such as Claude Code and Codex run their own tools and have their own
 permission systems, so the per-tool options above don't apply to them. Their
 permission requests appear in the chat buffer, and the approval mode still
 answers them for you: Auto allows reads, searches, edits and fetches, and
-checks shell commands against the `run_command` safe list, whilst YOLO allows
+checks shell commands against the `run_command` allow list, whilst YOLO allows
 everything. See |codecompanion-guides-coding-with-an-agent|.
+
+**-permission-rules don't apply to agents.** The `run_command` allow list is
+the one exception, as it takes over from `safe_commands`.
 
 
 LIMITATIONS ~
 
 - Approvals and the mode are cleared when you close the chat buffer
-- A safe list entry trusts every flag of that command, so it's only as safe as the commands you add
+- An allow list entry trusts every flag of that command, so it's only as safe as the commands you add
+- Permission rules aren't a security boundary. An LLM that can run shell commands can read a denied file another way, such as `cat`
+- Path rules don't cover `grep_search`, `file_search` or `memory`, so a search can still return lines from a denied file
 
 
 REVIEWING AN AGENT'S CHANGES*codecompanion-guides-reviewing-an-agent's-changes*
@@ -3915,6 +4087,7 @@ prompt, which replaces the default chat and tool system prompts, and contains:
 - |codecompanion--get-changed-files|
 - |codecompanion--get-diagnostics|
 - |codecompanion--grep-search|
+- |codecompanion--overwrite-file|
 - |codecompanion--read-file|
 - |codecompanion--run-command|
 
@@ -3936,6 +4109,7 @@ directory. It contains:
 - |codecompanion--file-search|
 - |codecompanion--get-changed-files|
 - |codecompanion--grep-search|
+- |codecompanion--overwrite-file|
 - |codecompanion--read-file|
 
 To use it:
@@ -4013,6 +4187,9 @@ The built-in tools work with any adapter and model that
 
   -memory                             Store and retrieve information
                                       across conversations
+
+  -overwrite-file                     Replace the whole content of a
+                                      buffer or file
 
   -read-file                          Read all or part of a file
 
@@ -4295,6 +4472,34 @@ from and updates over time:
 <
 
 
+OVERWRITE_FILE
+
+
+  [!NOTE] By default, you confirm the change in a diff before it's written
+The LLM replaces the whole content of an existing buffer or file. It suits
+rewrites, where |codecompanion--edit-file| would need many small replacements:
+
+>md
+    Use @{overwrite_file} to rewrite #buffer as a Lua module
+<
+
+The file must already exist. A file that's open in Neovim is overwritten in its
+buffer and saved, and any other file keeps its CRLF line endings.
+
+  ----------------------------------------------------------------------------
+  Option                       Default                 Description
+  ---------------------------- ----------------------- -----------------------
+  require_approval_before      false                   Require approval before
+                                                       showing the diff
+
+  require_confirmation_after   true                    Require confirmation of
+                                                       the diff before the
+                                                       file is overwritten
+
+  file_size_limit_mb           2                       Files larger than this
+                                                       aren't overwritten
+  ----------------------------------------------------------------------------
+
 READ_FILE
 
 The LLM reads all or part of a file, using an absolute path or one relative to
@@ -4326,22 +4531,22 @@ The LLM is instructed to flag a command that runs a test suite. CodeCompanion
 then records whether the tests passed as a flag on the chat buffer, which
 |codecompanion-extending-agentic-workflows| can hook into.
 
-  -----------------------------------------------------------------------------------------
-  Option                    Default                         Description
-  ------------------------- ------------------------------- -------------------------------
-  judge                     false                           Let the
-                                                            configuration-tools-llm-judge
-                                                            decide in Auto mode
+  -------------------------------------------------------------------------------------------------------------
+  Option                    Default                                            Description
+  ------------------------- -------------------------------------------------- --------------------------------
+  judge                     false                                              Let the
+                                                                               configuration-tools-llm-judge
+                                                                               decide in Auto mode
 
-  require_approval_before   true                            Require approval before running
-                                                            a command
+  require_approval_before   true                                               Require approval before running
+                                                                               a command
 
-  safe_commands             { "git status", "ls", "pwd" }   Commands that run without
-                                                            asking in Auto mode
+  permissions               { always_allow = { "git status", "ls", "pwd" } }   guides-tool-approvals-commands
+                                                                               for commands in Auto mode
 
-  timeout                   300000                          Milliseconds before a command
-                                                            is terminated
-  -----------------------------------------------------------------------------------------
+  timeout                   300000                                             Milliseconds before a command is
+                                                                               terminated
+  -------------------------------------------------------------------------------------------------------------
 
 SEARCH_HELP
 
@@ -4477,8 +4682,10 @@ Press `gty` in the chat buffer to choose how tools are approved:
   Ask                                 Approve each tool before it runs
 
   Auto                                Tools run without asking, apart
-                                      from protected tools and commands
-                                      that aren't on your safe list
+                                      from protected tools, commands that
+                                      aren't on your allow list and files
+                                      outside the current working
+                                      directory
 
   YOLO                                Everything runs without asking
   -----------------------------------------------------------------------
@@ -4519,7 +4726,7 @@ default:
     })
 <
 
-In Auto mode, `run_command` asks first unless the command is on its safe list:
+In Auto mode, `run_command` asks first unless the command is on its allow list:
 
 >lua
     require("codecompanion").setup({
@@ -4528,7 +4735,9 @@ In Auto mode, `run_command` asks first unless the command is on its safe list:
           tools = {
             ["run_command"] = {
               opts = {
-                safe_commands = { "git status", "git diff", "make test" },
+                permissions = {
+                  always_allow = { "git status", "git diff", "make test" },
+                },
               },
             },
           },
@@ -4537,24 +4746,28 @@ In Auto mode, `run_command` asks first unless the command is on its safe list:
     })
 <
 
-A command is safe if it starts with an entry on the list, so `git status` also
-covers `git status --short`. **A command that chains, nests or redirects, with
-;, &, |, >, <, $(, a backtick or a new line, is never treated as safe.**
+A command is allowed if it starts with an entry on the list, so `git status`
+also covers `git status --short`. **A command that chains, nests or redirects,
+with ;, &, |, >, <, $(, a backtick or a new line, is never allowed.**
 
 
   [!IMPORTANT] An entry covers every flag the command accepts. Only add commands
   whose flags can't write files or run other programs: `git diff
   --output=notes.txt` writes a file and `rg --pre` runs one
 If you've enabled the |codecompanion-configuration-tools-llm-judge|, it decides
-on commands that aren't on the safe list instead of asking you.
+on commands that aren't on the allow list instead of asking you.
+
+|codecompanion-guides-tool-approvals-permission-rules| can also block or always
+ask about files and commands, and let a file outside the current working
+directory through.
 
 A |codecompanion-configuration-prompt-library-options| item can start its chat
 buffer in a given mode with `opts.approval_mode = "auto"`.
 
 Approval modes also apply to ACP agents. In Auto mode, reads, searches, edits
 and fetches are approved, and everything else asks. Any shell command is
-checked against the `run_command` safe list, even when the agent labels it as a
-read or a search.
+checked against the `run_command` allow list, even when the agent labels it as
+a read or a search. Other permission rules don't apply to agents.
 
 
   [!WARNING] YOLO mode runs every tool, including protected ones, without asking.
@@ -5436,8 +5649,8 @@ Code <https://docs.anthropic.com/en/docs/agents-and-tools/claude-code/overview>
 and Codex <https://github.com/openai/codex>, in a Neovim terminal.
 
 Sharing context with an agent in a terminal is slow: switch to it, type `@`,
-search for the file, or copy and paste a snippet. CodeCompanion sends context
-from the buffer you're in, in a few keystrokes.
+search for the file, or copy and paste a snippet. With CodeCompanion, type
+`#buffer` in the agent and it becomes a reference to the last file you were in.
 
 
 STARTING AN AGENT ~
@@ -5460,6 +5673,60 @@ To start a different one:
 `require("codecompanion").toggle()` shows or hides it, as it does a chat
 buffer, and `{` and `}` cycle through every chat and CLI agent.
 
+
+RESUMING A SESSION
+
+An agent's session ends when you close Neovim. To pick it up again:
+
+>
+    :CodeCompanionCLI Resume
+<
+
+Or for a different agent:
+
+>
+    :CodeCompanionCLI Resume agent=codex
+<
+
+This starts the agent with its |codecompanion-configuration-cli-agents| added
+after its `args`, such as `claude --continue` or `codex resume --last`.
+
+
+TYPING CONTEXT ~
+
+Type editor context into the agent's prompt as you would in the chat buffer.
+`#buffer` followed by a space, or `#{buffer}`, becomes an `@path` reference to
+the last file you were in:
+
+>log
+    ❯ What does #selection do?
+    ❯ What does @lua/codecompanion/init.lua (lines 12-30) do?
+<
+
+  -----------------------------------------------------------------------
+  Editor context                      Becomes
+  ----------------------------------- -----------------------------------
+  #buffer                             The last file you were in
+
+  #buffers                            Every open file
+
+  #diagnostics                        A temporary file holding the
+                                      diagnostics of the last file you
+                                      were in
+
+  #line                               The last file you were in, with the
+                                      line your cursor is on
+
+  #quickfix                           A temporary file holding the
+                                      quickfix list, such as failing
+                                      tests
+
+  #selection                          The last file you were in, with the
+                                      lines you last selected
+  -----------------------------------------------------------------------
+
+  [!NOTE] `#selection` uses the last visual selection in that file, even after
+  you've left visual mode
 
 WORKFLOW ~
 
@@ -5514,6 +5781,28 @@ To send the output of the most recent terminal, such as a failing test run:
       return require("codecompanion").cli("#{terminal} Sharing the output from the terminal. Can you fix it?", { focus = false, submit = true })
     end, { desc = "Send terminal output to CLI agent" })
 <
+
+
+WORKING ALONGSIDE THE AGENT ~
+
+With |codecompanion-configuration-cli-hooks| installed, CodeCompanion notifies
+you when Claude Code needs you, so you can leave it in the background and carry
+on coding.
+
+
+NOTIFICATIONS
+
+When an agent you're not watching finishes its turn or waits for you, such as
+to approve a tool, CodeCompanion sends a notification. You answer the agent in
+its own window. `require("codecompanion").toggle()` takes you to it.
+
+
+OPENING FILES
+
+Press `gf` on a path in the agent's output, such as
+`lua/codecompanion/init.lua:42` or `lua/codecompanion/init.lua#L42`, to open it
+at that line in your code window, leaving the agent where it is. A floating
+agent window is hidden first.
 
 
 SENDING CONTEXT ~
@@ -5578,6 +5867,9 @@ With a visual selection:
 
 
   [!NOTE] Agents such as Claude Code and Codex read `@path` references as files
+To type editor context straight into the agent, see
+|codecompanion--typing-context|.
+
 
 PROMPTS
 
@@ -5672,6 +5964,10 @@ OPTIONS
   prompt                  false                    Open the prompt input,
                                                    filled with the prompt
                                                    if one is given
+
+  resume                  false                    Start a new agent that
+                                                   resumes a session,
+                                                   using its resume_args
 
   width                   From your config         The window's width
 
@@ -6627,6 +6923,34 @@ server over stdio:
       },
     })
 <
+
+
+SUBAGENTS ~
+
+Some agents hand work to `subagents`, which run alongside the main
+conversation. CodeCompanion shows each one in the chat buffer as a single line
+that updates as the subagent works. Press `K` on the line to follow the
+subagent's transcript in a floating window, then `<C-c>` to cancel it if the
+agent allows that. To list every subagent in the chat, including the ones other
+subagents started, run `:CodeCompanionActions` from the chat buffer and select
+`Subagents`.
+
+Subagents are enabled by default. To disable them:
+
+>lua
+    require("codecompanion").setup({
+      adapters = {
+        acp = {
+          opts = {
+            subagents = false,
+          },
+        },
+      },
+    })
+<
+
+CodeCompanion then doesn't tell the agent it supports subagents, so the agent
+reports their work through the main conversation.
 
 
 HIDING PRESET ADAPTERS ~
@@ -8721,24 +9045,24 @@ before a tool runs:
 
 The approval options are:
 
-  -----------------------------------------------------------------------
+  ----------------------------------------------------------------------------
   Option                              Description
-  ----------------------------------- -----------------------------------
-  require_approval_before             Ask before the tool runs. Can also
-                                      be a function that receives the
-                                      tool and returns a boolean
+  ----------------------------------- ----------------------------------------
+  require_approval_before             Ask before the tool runs. Can also be a
+                                      function that receives the tool and
+                                      returns a boolean
 
-  require_cmd_approval                Approve each command rather than
-                                      the tool as a whole
+  require_cmd_approval                Approve each command rather than the
+                                      tool as a whole
 
   protect                             Always ask in Auto mode
 
-  judge                               Let the -llm-judge decide in Auto
-                                      mode
+  judge                               Let the -llm-judge decide in Auto mode
 
-  safe_commands                       Commands that run without asking in
-                                      Auto mode. run_command only
-  -----------------------------------------------------------------------
+  permissions                         Rules that allow, ask or deny in Auto
+                                      mode. See
+                                      guides-tool-approvals-permission-rules
+  ----------------------------------------------------------------------------
 The defaults for each built-in tool are listed in
 |codecompanion-usage-chat-buffer-agents-tools-built-in-tools|.
 
@@ -8791,7 +9115,7 @@ lower, and tells the LLM it was truncated. To change the limit:
 LLM JUDGE ~
 
 In |codecompanion-usage-chat-buffer-agents-tools-approval-modes|, a command
-that isn't on the `run_command` safe list asks you first. The `LLM judge` sits
+that isn't on the `run_command` allow list asks you first. The `LLM judge` sits
 in between: a |codecompanion-guides-background-model| judges the action and
 only asks you when it's judged unsafe. To turn it on for `run_command`:
 
@@ -9265,12 +9589,14 @@ the default:
             claude_code = {
               cmd = "claude",
               args = {},
+              resume_args = { "--continue" },
               description = "Claude Code CLI",
               provider = "terminal",
             },
             codex = {
               cmd = "codex",
               args = {},
+              resume_args = { "resume", "--last" },
               description = "OpenAI Codex CLI",
             },
           },
@@ -9288,6 +9614,10 @@ the default:
 
   args                    table                   Arguments passed to the
                                                   command
+
+  resume_args             table                   Arguments added after
+                                                  args to resume a
+                                                  session
 
   description             string                  Shown in the Action
                                                   Palette
@@ -9372,9 +9702,28 @@ An agent whose `provider` isn't in the `providers` table falls back to
 `terminal`.
 
 
+NOTIFICATIONS ~
+
+CodeCompanion sends a |codecompanion-usage-cli-notifications| when an agent
+you're not watching finishes or waits for you. To turn them off:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        cli = {
+          opts = {
+            notify = false,
+          },
+        },
+      },
+    })
+<
+
+
 KEYMAPS ~
 
-`{` and `}` move between interactions in the CLI buffer. The defaults are:
+`{` and `}` move between interactions in the CLI buffer, and `gf`
+|codecompanion-usage-cli-opening-files| under the cursor. The defaults are:
 
 >lua
     require("codecompanion").setup({
@@ -9385,6 +9734,11 @@ KEYMAPS ~
               modes = { n = "}" },
               callback = "keymaps.next_chat",
               description = "Open the next interaction",
+            },
+            open_file = {
+              modes = { n = "gf" },
+              callback = "keymaps.open_file",
+              description = "Open the file under the cursor in your code window",
             },
             previous_chat = {
               modes = { n = "{" },
@@ -14157,17 +14511,22 @@ To change what the LLM is told in either case:
 
 AUTO MODE
 
-In |codecompanion-usage-chat-buffer-agents-tools-approval-modes|, tools run
-without asking. A tool with `protect` or `require_cmd_approval` set in its
-config entry still goes through approval, where two `gates` can let it run
-without asking:
+In |codecompanion-usage-chat-buffer-agents-tools-approval-modes|, the user's
+|codecompanion-guides-tool-approvals-permission-rules| are checked first. Set
+`gates.permission_target(self, meta)` to say what they're checked against: `{
+path = self.args.filepath }` for a tool that works on files, or `{ command =
+self.args.cmd }` for one that runs a command. A tool without it skips the
+rules.
+
+Otherwise, tools run without asking. A tool with `protect` or
+`require_cmd_approval` set in its config entry still goes through approval,
+where two `gates` can let it run without asking:
 
   -----------------------------------------------------------------------
   Gate                                Description
   ----------------------------------- -----------------------------------
   is_safe(self, meta)                 Returns true to run the tool
-                                      without asking, as run_command does
-                                      for its safe_commands
+                                      without asking
 
   judge_context(self, meta)           Returns a plain English description
                                       of the call for the

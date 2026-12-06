@@ -91,6 +91,47 @@ T["Title"]["replaces the H1 in place when the title changes"] = function()
   h.eq("", result.winbar)
 end
 
+T["Title"]["keeps a multiline title in one H1 when it changes"] = function()
+  local result = child.lua([[
+    _G.chat = h.setup_chat_buffer({ display = { chat = { title = { position = "buffer" } } } })
+    local title = "Review  parser\r\n\nand tests\rnext"
+    local before = vim.api.nvim_buf_get_lines(chat.bufnr, 0, -1, false)
+    chat:set_title(title)
+    return {
+      before = before,
+      after = vim.api.nvim_buf_get_lines(chat.bufnr, 0, -1, false),
+      original = title,
+      metadata = _G.codecompanion_chat_metadata[chat.bufnr].title,
+    }
+  ]])
+
+  result.before[1] = "# Review  parser and tests next"
+  h.eq(result.before, result.after)
+  h.eq(result.original, result.metadata)
+end
+
+T["Title"]["shows a multiline formatter result as one H1 when the buffer opens"] = function()
+  local lines = child.lua([[
+    _G.chat = h.setup_chat_buffer({
+      display = {
+        chat = {
+          title = {
+            position = "buffer",
+            text = {
+              buffer = function()
+                return "Review\nparser"
+              end,
+            },
+          },
+        },
+      },
+    })
+    return vim.api.nvim_buf_get_lines(chat.bufnr, 0, 2, false)
+  ]])
+
+  h.eq({ "# Review parser", "" }, lines)
+end
+
 T["Title"]["DOES NOT send the H1 to the LLM"] = function()
   local message = child.lua([[
     _G.chat = h.setup_chat_buffer({ display = { chat = { title = { position = "buffer" } } } })

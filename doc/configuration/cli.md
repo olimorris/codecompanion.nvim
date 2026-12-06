@@ -19,12 +19,14 @@ require("codecompanion").setup({
         claude_code = {
           cmd = "claude",
           args = {},
+          resume_args = { "--continue" },
           description = "Claude Code CLI",
           provider = "terminal",
         },
         codex = {
           cmd = "codex",
           args = {},
+          resume_args = { "resume", "--last" },
           description = "OpenAI Codex CLI",
         },
       },
@@ -37,6 +39,7 @@ require("codecompanion").setup({
 | --- | --- | --- |
 | `cmd` | `string` | The command to run, such as `"claude"` or `"codex"` |
 | `args` | `table` | Arguments passed to the command |
+| `resume_args` | `table` | Arguments added after `args` to resume a session |
 | `description` | `string` | Shown in the Action Palette |
 | `provider` | `string` | The [provider](#providers) that runs the agent. Defaults to `"terminal"` |
 
@@ -106,9 +109,25 @@ require("codecompanion").setup({
 
 An agent whose `provider` isn't in the `providers` table falls back to `terminal`.
 
+## Notifications
+
+CodeCompanion sends a [notification](/usage/cli#notifications) when an agent you're not watching finishes or waits for you. To turn them off:
+
+```lua
+require("codecompanion").setup({
+  interactions = {
+    cli = {
+      opts = {
+        notify = false,
+      },
+    },
+  },
+})
+```
+
 ## Keymaps
 
-`{` and `}` move between interactions in the CLI buffer. The defaults are:
+`{` and `}` move between interactions in the CLI buffer, and `gf` [opens the file](/usage/cli#opening-files) under the cursor. The defaults are:
 
 ```lua
 require("codecompanion").setup({
@@ -119,6 +138,11 @@ require("codecompanion").setup({
           modes = { n = "}" },
           callback = "keymaps.next_chat",
           description = "Open the next interaction",
+        },
+        open_file = {
+          modes = { n = "gf" },
+          callback = "keymaps.open_file",
+          description = "Open the file under the cursor in your code window",
         },
         previous_chat = {
           modes = { n = "{" },

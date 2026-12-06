@@ -65,6 +65,7 @@ local defaults = {
       extend = nil, -- Per-adapter overrides keyed by config key e.g. { codex = { env = { OPENAI_API_KEY = "ABC-123" } } }
       opts = {
         show_presets = true,
+        subagents = true,
       },
     },
     opts = {
@@ -180,6 +181,7 @@ The user is working on a %s machine. Please respond with system specific command
               "get_changed_files",
               "get_diagnostics",
               "grep_search",
+              "overwrite_file",
               "read_file",
               "run_command",
             },
@@ -199,6 +201,7 @@ The user is working on a %s machine. Please respond with system specific command
               "file_search",
               "get_changed_files",
               "grep_search",
+              "overwrite_file",
               "read_file",
             },
             opts = {
@@ -288,6 +291,15 @@ The user is working on a %s machine. Please respond with system specific command
             whitelist = {}, -- e.g. { { path = "/absolute/path", as = "/alias" } }
           },
         },
+        ["overwrite_file"] = {
+          path = "interactions.chat.tools.builtin.overwrite_file",
+          description = "Replace the entire content of an existing file",
+          opts = {
+            require_approval_before = false,
+            require_confirmation_after = true,
+            file_size_limit_mb = 2, -- Files larger than this are not overwritten
+          },
+        },
         ["read_file"] = {
           path = "interactions.chat.tools.builtin.read_file",
           description = "Read a file in the current working directory",
@@ -302,7 +314,9 @@ The user is working on a %s machine. Please respond with system specific command
             judge = false,
             require_approval_before = true,
             require_cmd_approval = true,
-            safe_commands = { "git status", "ls", "pwd" }, -- Commands which run without asking in auto mode
+            permissions = {
+              always_allow = { "git status", "ls", "pwd" }, -- Commands which run without asking in auto mode
+            },
             timeout = 300000, -- Timeout for commands (milliseconds) - 5 mins by default
           },
         },
@@ -334,6 +348,12 @@ The user is working on a %s machine. Please respond with system specific command
           approval_mode = "ask",
           max_output_tokens = 30000, -- Truncate a tool's output above this many tokens, or the model's limit if lower
           notify_on_approval = true, -- Notify the user when a tool requires approval?,
+          ---Glob rules for the paths that tools work on, in auto mode
+          permissions = {
+            always_allow = {}, -- Run without asking, even outside the cwd or for a protected tool
+            always_confirm = {}, -- Always ask first
+            always_deny = {}, -- Never run, telling the LLM why
+          },
           ---Tools and/or groups that are always loaded in a chat buffer
           ---@type string[]
           default_tools = {},
@@ -951,6 +971,7 @@ The user is working on a %s machine. Please respond with system specific command
       agents = {},
       opts = {
         auto_insert = false, -- Enter insert mode when focusing the CLI terminal
+        notify = true, -- Notify when an agent you're not watching finishes or is waiting for you
       },
       providers = {
         terminal = {
@@ -963,6 +984,11 @@ The user is working on a %s machine. Please respond with system specific command
           modes = { n = "}" },
           callback = "keymaps.next_chat",
           description = "Open the next interaction",
+        },
+        open_file = {
+          modes = { n = "gf" },
+          callback = "keymaps.open_file",
+          description = "Open the file under the cursor in your code window",
         },
         previous_chat = {
           modes = { n = "{" },

@@ -33,6 +33,7 @@
 
 local config = require("codecompanion.config")
 local log = require("codecompanion.utils.log")
+local permissions = require("codecompanion.interactions.chat.tools.permissions")
 
 ---@type table<string, string[]>
 local approved = {}
@@ -138,24 +139,8 @@ end
 ---@param cmd? string
 ---@return boolean
 function Approvals.is_safe_command(cmd)
-  if type(cmd) ~= "string" then
-    return false
-  end
-
-  cmd = vim.trim(cmd)
-  if cmd == "" or cmd:find("[;&|<>`\n\r]") or cmd:find("$(", 1, true) then
-    return false
-  end
-
   local run_command = config.interactions.chat.tools and config.interactions.chat.tools["run_command"]
-  local safe_commands = (run_command and run_command.opts and run_command.opts.safe_commands) or {}
-  for _, safe_command in ipairs(safe_commands) do
-    if cmd == safe_command or vim.startswith(cmd, safe_command .. " ") then
-      return true
-    end
-  end
-
-  return false
+  return permissions.is_allowed_command({ command = cmd, tool_opts = run_command and run_command.opts })
 end
 
 ---Reset the approvals for a given chat buffer
