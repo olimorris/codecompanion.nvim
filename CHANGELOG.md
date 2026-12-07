@@ -1,5 +1,20 @@
 # Changelog
 
+## [20.6.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.5.0...v20.6.0) (2026-12-07)
+
+
+### Features
+
+* **adapters:** add `n8n` adapter ([#3557](https://github.com/olimorris/codecompanion.nvim/issues/3557)) ([09b2e53](https://github.com/olimorris/codecompanion.nvim/commit/09b2e530af7de79a9de0eb536806de7aeddbb1f6))
+* **chat:** approve actions an HTTP agent runs on its own server ([#3556](https://github.com/olimorris/codecompanion.nvim/issues/3556)) ([da8f0c7](https://github.com/olimorris/codecompanion.nvim/commit/da8f0c75f312b70c45ad4d1d69745f84f6f3e1ae))
+* **cli:** can use editor context in the CLI ([#3548](https://github.com/olimorris/codecompanion.nvim/issues/3548)) ([4280952](https://github.com/olimorris/codecompanion.nvim/commit/4280952b68a00f213c19f1783dd5e215d27f0dbb))
+
+
+### Bug Fixes
+
+* **acp:** clear session titles the agent sends as null ([#3547](https://github.com/olimorris/codecompanion.nvim/issues/3547)) ([e7e90e4](https://github.com/olimorris/codecompanion.nvim/commit/e7e90e4f42cfd1d6fb823464edf3fe239da8a031))
+* **acp:** skip buffer updates once the chat is closed ([#3555](https://github.com/olimorris/codecompanion.nvim/issues/3555)) ([aa3b23e](https://github.com/olimorris/codecompanion.nvim/commit/aa3b23e01fd192f7fa61edb4e84003102645095f))
+
 ## [20.5.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.4.0...v20.5.0) (2026-12-03)
 
 
