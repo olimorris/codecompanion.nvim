@@ -1230,7 +1230,7 @@ function Chat:_submit_http(payload)
   local mapped_settings = adapter:map_schema_to_params(self.settings)
   log:trace("Settings:\n%s", mapped_settings)
 
-  local output, reasoning, tools, meta = {}, {}, {}, {}
+  local output, reasoning, tools, meta, approvals = {}, {}, {}, {}, {}
 
   local function process_chunk(data)
     if adapter.features.tokens then
@@ -1270,6 +1270,9 @@ function Chat:_submit_http(payload)
           end
           meta = vim.tbl_deep_extend("force", meta, result.output.meta)
         end
+        if result.output.approvals then
+          vim.list_extend(approvals, result.output.approvals)
+        end
         if result.output.content then
           table.insert(output, result.output.content)
           self:add_buf_message({
@@ -1292,7 +1295,7 @@ function Chat:_submit_http(payload)
       if data and not adapter.opts.stream then
         process_chunk(data)
       end
-      self:done({ output = output, reasoning = reasoning, tools = tools, meta = meta })
+      self:done({ output = output, reasoning = reasoning, tools = tools, meta = meta, approvals = approvals })
     end,
     on_error = function(err)
       if self.status == CONSTANTS.STATUS_CANCELLING then
@@ -1503,7 +1506,7 @@ function Chat:label_sent_items()
 end
 
 ---Method to call after the response from the LLM is received
----@param args? { output?: table, reasoning?: table, tools?: table, meta?: table, status?: "stopped", error?: string }
+---@param args? { output?: table, reasoning?: table, tools?: table, meta?: table, approvals?: CodeCompanion.HTTPAdapter.RemoteApproval[], status?: "stopped", error?: string }
 ---@return nil
 function Chat:done(args)
   args = args or {}
@@ -1603,7 +1606,11 @@ function Chat:done(args)
     end
   end
 
-  agent_loop.after_response(self, { error = args.error })
+  agent_loop.after_response(self, {
+    error = args.error,
+    approvals = args.approvals,
+    is_stopped = args.status == "stopped",
+  })
 end
 
 ---End the turn, handing the chat buffer back to the user
