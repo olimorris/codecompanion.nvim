@@ -47,22 +47,23 @@ local function get_input_values(arguments)
   table.sort(keys)
   return table.concat(
     vim.tbl_map(function(key)
-      return tostring(decoded.input[key])
+      local value = decoded.input[key]
+      return type(value) == "table" and vim.json.encode(value) or tostring(value)
     end, keys),
     ", "
   )
 end
 
----@param item table
+---@param approval_request table
 ---@return CodeCompanion.HTTPAdapter.RemoteApproval
-local function format_approval(item)
+local function format_approval(approval_request)
   return {
-    id = item.id,
-    name = item.display_name or item.name,
-    arguments = item.arguments,
-    detail = get_input_values(item.arguments),
-    can_approve_for_session = item.supports_session_approval == true,
-    url = item.url,
+    id = approval_request.id,
+    name = approval_request.display_name or approval_request.name,
+    arguments = approval_request.arguments,
+    detail = get_input_values(approval_request.arguments),
+    can_approve_for_session = approval_request.supports_session_approval == true,
+    url = approval_request.url,
   }
 end
 
@@ -129,7 +130,10 @@ return {
       ---@return table|nil
       parse_chat = function(self, args)
         local ok, json = pcall(vim.json.decode, args.data.body, { luanil = { object = true } })
-        if not ok or not json.output then
+        if not ok then
+          return log:error("[n8n] Could not parse the agent's reply: %s", args.data.body)
+        end
+        if not json.output then
           return nil
         end
 

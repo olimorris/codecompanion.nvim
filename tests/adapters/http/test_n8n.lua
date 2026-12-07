@@ -104,4 +104,21 @@ T["n8n adapter"]["can output approval requests, showing ONLY the tool's input"] 
   )
 end
 
+T["n8n adapter"]["shows a tool's nested input as JSON"] = function()
+  local body = vim.json.encode({
+    output = {
+      {
+        type = "approval_request",
+        id = "call_1",
+        name = "sendEmail",
+        arguments = vim.json.encode({ input = { to = { "a@example.com" }, subject = "Forecast" } }),
+        url = "https://example.app.n8n.cloud/approvals/call_1",
+      },
+    },
+  })
+  local result = adapter.handlers.response.parse_chat(adapter, { data = { body = body, status = 200 } })
+
+  h.eq('Forecast, ["a@example.com"]', result.output.approvals[1].detail)
+end
+
 return T
