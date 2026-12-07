@@ -25,6 +25,7 @@ local defaults = {
       kimi = "kimi",
       novita = "novita",
       mistral = "mistral",
+      n8n = "n8n",
       ollama = "ollama",
       openai = "openai",
       openai_legacy = "openai_legacy",
