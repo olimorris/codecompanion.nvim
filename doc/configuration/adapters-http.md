@@ -22,6 +22,7 @@ An _adapter_ connects CodeCompanion to an LLM provider or an agent. HTTP adapter
 | `huggingface` | `HUGGINGFACE_API_KEY` | `Qwen/Qwen2.5-32B-Instruct` |
 | `kimi` | `MOONSHOT_API_KEY` | `kimi-k2.7-code` |
 | `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` |
+| `n8n` | None, set `N8N_AGENT_URL` to your agent's endpoint URL | None, the agent's model is set in n8n |
 | `novita` | `NOVITA_API_KEY` | `meta-llama/llama-3.1-8b-instruct` |
 | `ollama` | None, set `OLLAMA_HOST` for a remote server | A model from your Ollama server |
 | `openai` | `OPENAI_API_KEY` | `gpt-5.6-luna` |
@@ -501,6 +502,46 @@ require("codecompanion").setup({
   },
 })
 ```
+
+### n8n Agents
+
+The `n8n` adapter connects to an agent you've built in [n8n](https://n8n.io). Add an _API_ trigger to the agent, publish the agent, then copy the trigger's _Endpoint URL_, which ends in `/responses`:
+
+```bash
+export N8N_AGENT_URL="https://your-instance.app.n8n.cloud/agent-webhook/YOUR_AGENT_ID/responses"
+```
+
+The agent brings its own instructions, tools and model, and n8n keeps the conversation. So CodeCompanion doesn't send its system prompt or tools, and each turn sends only the messages added since the agent's last reply.
+
+When the agent needs approval for an action, the request appears in the chat buffer like any tool approval. _Always accept_ is only offered when the agent allows approving the action for the rest of the conversation. In yolo mode, actions are approved without asking.
+
+If the trigger uses Header Auth, set `N8N_AGENT_API_KEY` to the credential's value and `api_key_header` to its name:
+
+```lua
+require("codecompanion").setup({
+  adapters = {
+    http = {
+      n8n = function()
+        return require("codecompanion.adapters").extend("n8n", {
+          opts = {
+            api_key_header = "X-API-Key",
+          },
+        })
+      end,
+    },
+  },
+  interactions = {
+    chat = {
+      adapter = "n8n",
+    },
+  },
+})
+```
+
+For JWT Auth, set `api_key_header` to `Authorization` and `N8N_AGENT_API_KEY` to `Bearer` followed by your token. To use more than one agent, extend the `n8n` adapter once for each, with its own `url` in `env`.
+
+> [!NOTE]
+> Responses don't stream and images aren't sent. Editing or deleting earlier messages in the chat buffer doesn't change the conversation n8n keeps
 
 ### Ollama (remotely)
 
