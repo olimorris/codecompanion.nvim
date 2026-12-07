@@ -1606,7 +1606,11 @@ function Chat:done(args)
     end
   end
 
-  agent_loop.after_response(self, { error = args.error, approvals = args.approvals })
+  agent_loop.after_response(self, {
+    error = args.error,
+    approvals = args.approvals,
+    is_stopped = args.status == "stopped",
+  })
 end
 
 ---End the turn, handing the chat buffer back to the user

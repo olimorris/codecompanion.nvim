@@ -154,6 +154,30 @@ T["Remote approval"]["marks the approved action FAILED when the agent's reply is
   h.eq("failed", child.lua_get([[_G.label_status]]))
 end
 
+T["Remote approval"]["DOES NOT ask about the next request once the user stops"] = function()
+  child.lua([[
+    local remote_approval = require("codecompanion.interactions.chat.helpers.remote_approval")
+    local tool_calls = require("codecompanion.interactions.chat.ui.tool_calls")
+    tool_calls.update = function(_, opts)
+      _G.label_status = opts.status
+    end
+    local first = { id = "call_1", name = "Send email", can_approve_for_session = false, url = "https://example.com/1" }
+    local second = { id = "call_2", name = "Post to Slack", can_approve_for_session = false, url = "https://example.com/2" }
+
+    remote_approval.handle_response(chat, { approvals = { first, second } })
+    choose("Accept")
+    _G.prompt_opts = nil
+
+    _G.is_asking = remote_approval.handle_response(chat, { approvals = {}, is_stopped = true })
+    _G.is_asking_later = remote_approval.handle_response(chat, { approvals = {} })
+  ]])
+
+  h.eq(false, child.lua_get([[_G.is_asking]]))
+  h.eq(false, child.lua_get([[_G.is_asking_later]]))
+  h.eq(vim.NIL, child.lua_get([[_G.prompt_opts]]))
+  h.eq("failed", child.lua_get([[_G.label_status]]))
+end
+
 T["Remote approval"]["approves without asking in yolo mode"] = function()
   child.lua([[
     require("codecompanion.interactions.chat.tools.approvals"):set_mode(chat.bufnr, { mode = "yolo" })

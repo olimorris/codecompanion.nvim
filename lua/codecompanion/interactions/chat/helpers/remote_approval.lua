@@ -147,10 +147,16 @@ end
 
 ---Finish the action the agent ran, then ask about the next approval request from its reply
 ---@param chat CodeCompanion.Chat
----@param opts { approvals: CodeCompanion.HTTPAdapter.RemoteApproval[], error?: string }
+---@param opts { approvals: CodeCompanion.HTTPAdapter.RemoteApproval[], error?: string, is_stopped?: boolean }
 ---@return boolean is_asking
 function M.handle_response(chat, opts)
-  update_summary_line(chat, { status = opts.error and "failed" or "completed" })
+  local has_failed = opts.error ~= nil or opts.is_stopped == true
+  update_summary_line(chat, { status = has_failed and "failed" or "completed" })
+
+  if opts.is_stopped then
+    queues[chat.bufnr] = nil
+    return false
+  end
 
   local queue = queues[chat.bufnr] or {}
   -- A decision's reply can list the requests that are still waiting, which are already queued

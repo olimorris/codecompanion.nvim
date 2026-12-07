@@ -2,7 +2,7 @@ local M = {}
 
 ---The steps taken after an LLM's response is in the chat buffer
 ---@param chat CodeCompanion.Chat
----@param opts? { tool_calls?: table, error?: string, approvals?: CodeCompanion.HTTPAdapter.RemoteApproval[] }
+---@param opts? { tool_calls?: table, error?: string, approvals?: CodeCompanion.HTTPAdapter.RemoteApproval[], is_stopped?: boolean }
 ---@return nil
 function M.after_response(chat, opts)
   opts = opts or {}
@@ -12,7 +12,13 @@ function M.after_response(chat, opts)
   end
 
   local remote_approval = require("codecompanion.interactions.chat.helpers.remote_approval")
-  if remote_approval.handle_response(chat, { approvals = opts.approvals or {}, error = opts.error }) then
+  if
+    remote_approval.handle_response(chat, {
+      approvals = opts.approvals or {},
+      error = opts.error,
+      is_stopped = opts.is_stopped,
+    })
+  then
     return
   end
 
