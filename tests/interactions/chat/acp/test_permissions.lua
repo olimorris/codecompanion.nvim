@@ -139,4 +139,16 @@ T["Permissions"]["gives the prompt back once a request made AFTER the turn is an
   h.eq(result, { locked = true, modifiable = true })
 end
 
+T["Permissions"]["DOES NOT give the prompt back once the chat is CLOSED"] = function()
+  local result = child.lua([[
+    chat._last_role = "llm"
+    local handed_back = false
+    chat.ready_for_input = function() handed_back = true end
+    vim.api.nvim_buf_delete(chat.bufnr, { force = true })
+    permissions:cancel_all()
+    return handed_back
+  ]])
+  h.eq(result, false)
+end
+
 return T

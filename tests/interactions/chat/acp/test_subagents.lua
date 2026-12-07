@@ -188,6 +188,23 @@ T["Subagents"]["shows a subagent's work state as unconfirmed once invalidated"] 
   h.eq(result.state, "**State** Unconfirmed")
 end
 
+T["Subagents"]["DOES NOT re-render a subagent once the chat is CLOSED"] = function()
+  local result = child.lua([[
+    update({ title = "Test investigator", state = { state = "running" } })
+    local rendered = false
+    local summary = require("codecompanion.interactions.chat.acp.subagents.summary")
+    local render = summary.render
+    summary.render = function(...)
+      rendered = true
+      return render(...)
+    end
+    vim.api.nvim_buf_delete(chat.bufnr, { force = true })
+    subagents.invalidate(chat, { is_disconnected = true })
+    return rendered
+  ]])
+  h.eq(result, false)
+end
+
 T["Subagents"]["formats thoughts, plan and token usage for the float"] = function()
   local result = child.lua([[
     update({ title = "Test investigator", state = { state = "running" } })
