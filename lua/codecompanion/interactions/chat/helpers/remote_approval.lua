@@ -20,9 +20,9 @@ local M = {}
 ---@type table<number, CodeCompanion.HTTPAdapter.RemoteApproval[]>
 local queues = {}
 
----The summary line of the approved action that the agent is running, by chat buffer
+---The summary line of each approved action the agent is still carrying out, by chat buffer
 ---@type table<number, { line_number: number, icon_id?: number, summary: string }>
-local running = {}
+local summary_lines = {}
 
 ---@param approval CodeCompanion.HTTPAdapter.RemoteApproval
 ---@return { text: string, is_truncated: boolean, detail?: string }
@@ -35,25 +35,25 @@ end
 ---@param chat CodeCompanion.Chat
 ---@param opts { approval: CodeCompanion.HTTPAdapter.RemoteApproval }
 ---@return nil
-local function write_running_label(chat, opts)
+local function write_summary_line(chat, opts)
   local summary = format_summary(opts.approval).text
   local written = tool_calls.write(chat, { call_id = opts.approval.id, status = "in_progress", summary = summary })
   if written.line_number then
-    running[chat.bufnr] = { line_number = written.line_number, icon_id = written.icon_id, summary = summary }
+    summary_lines[chat.bufnr] = { line_number = written.line_number, icon_id = written.icon_id, summary = summary }
   end
 end
 
 ---@param chat CodeCompanion.Chat
 ---@param opts { status: "completed"|"failed" }
 ---@return nil
-local function finish_running_label(chat, opts)
-  local label = running[chat.bufnr]
-  running[chat.bufnr] = nil
-  if label then
+local function update_summary_line(chat, opts)
+  local summary_line = summary_lines[chat.bufnr]
+  summary_lines[chat.bufnr] = nil
+  if summary_line then
     tool_calls.update(chat, {
-      line_number = label.line_number,
-      icon_id = label.icon_id,
-      summary = label.summary,
+      line_number = summary_line.line_number,
+      icon_id = summary_line.icon_id,
+      summary = summary_line.summary,
       status = opts.status,
     })
   end
@@ -70,7 +70,7 @@ local function send_decision(chat, opts)
     content = fmt("%s: %s", content, opts.reason)
   end
   if opts.approved then
-    write_running_label(chat, { approval = approval })
+    write_summary_line(chat, { approval = approval })
   end
 
   chat:add_message({ role = config.constants.USER_ROLE, content = content }, {
@@ -150,7 +150,7 @@ end
 ---@param opts { approvals: CodeCompanion.HTTPAdapter.RemoteApproval[], error?: string }
 ---@return boolean is_asking
 function M.handle_response(chat, opts)
-  finish_running_label(chat, { status = opts.error and "failed" or "completed" })
+  update_summary_line(chat, { status = opts.error and "failed" or "completed" })
 
   local queue = queues[chat.bufnr] or {}
   -- A decision's reply can list the requests that are still waiting, which are already queued
