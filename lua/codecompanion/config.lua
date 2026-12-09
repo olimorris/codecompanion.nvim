@@ -23,6 +23,7 @@ local defaults = {
       gemini_legacy = "gemini_legacy",
       huggingface = "huggingface",
       kimi = "kimi",
+      malibu = "malibu",
       novita = "novita",
       mistral = "mistral",
       n8n = "n8n",
