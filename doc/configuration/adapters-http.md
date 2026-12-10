@@ -667,6 +667,7 @@ require("codecompanion").setup({
 
 Adapters built by the community:
 
+- [bf16.ai](https://github.com/BF16-AI/codecompanion-bf16.nvim)
 - [DashScope](https://github.com/olimorris/codecompanion.nvim/discussions/2239)
 - [Fireworks.ai](https://github.com/olimorris/codecompanion.nvim/discussions/693)
 - [InceptionLabs - Mercury 2](https://github.com/olimorris/codecompanion.nvim/discussions/2867)
