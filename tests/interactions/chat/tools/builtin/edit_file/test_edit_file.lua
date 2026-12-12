@@ -54,6 +54,16 @@ T["Edit File"]["edits a file"] = function()
   h.eq("local x = 1\nlocal y = 3\n", child.lua_get("_G.read_raw()"))
 end
 
+T["Edit File"]["reads a buffer whose file changed on disk after it was loaded"] = function()
+  child.lua([[
+    _G.write_raw("local greeting = 'hello'\nlocal y = 2\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw("local greeting = 'world'\nlocal y = 2\n")
+    _G.run_edit({ old_string = "local greeting = 'world'", new_string = "local greeting = 'hi'" })
+  ]])
+  h.eq("local greeting = 'hi'\nlocal y = 2\n", child.lua_get("_G.read_raw()"))
+end
+
 T["Edit File"]["keeps CRLF line endings when the model sends LF"] = function()
   child.lua([[
     _G.write_raw("local function greet()\r\n  return 'Hello, '\r\nend\r\n")
