@@ -108,12 +108,31 @@ local function save_buffer(opts)
   return {}
 end
 
+---Reload a buffer with no unsaved changes when its file changed on disk
+---@param bufnr number
+---@return nil
+local function reload_stale_buffer(bufnr)
+  if vim.bo[bufnr].modified then
+    return
+  end
+
+  local ok, on_disk = pcall(file_utils.read, api.nvim_buf_get_name(bufnr))
+  if not ok or on_disk == table.concat(api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n") then
+    return
+  end
+
+  api.nvim_buf_call(bufnr, function()
+    vim.cmd("silent edit!")
+  end)
+end
+
 ---@param bufnr number
 ---@return { target: CodeCompanion.Tool.EditFile.Target }
 local function read_from_buffer(bufnr)
   if not api.nvim_buf_is_loaded(bufnr) then
     vim.fn.bufload(bufnr)
   end
+  reload_stale_buffer(bufnr)
   local path = api.nvim_buf_get_name(bufnr)
   local original_lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 
