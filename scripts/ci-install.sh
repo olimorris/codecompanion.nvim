@@ -19,5 +19,6 @@ elif [[ $os == Darwin ]]; then
   rm -rf "$PWD/$RELEASE_NAME/lib/nvim/parser"
 else
   curl -L "https://github.com/neovim/neovim/releases/download/${NVIM_TAG}/nvim-win64.zip" -o nvim-win64.zip
-  unzip nvim-win64
+  # Git Bash's tar can't read zips, but the bsdtar Windows ships can
+  /c/Windows/System32/tar.exe -xf nvim-win64.zip
 fi
