@@ -56,6 +56,9 @@ The `default` group looks for these files, and skips any that don't exist:
 | `.github/copilot-instructions.md` | Copilot | |
 | `AGENT.md` | Agents | `claude` |
 | `AGENTS.md` | Agents | `claude` |
+| `.agents/AGENTS.md` | Agents | `claude` |
+| `~/.agents/AGENTS.md` | Agents | `claude` |
+| `$XDG_CONFIG_HOME/agents/AGENTS.md` | Agents | `claude` |
 | `CLAUDE.md` | Claude Code | `claude` |
 | `CLAUDE.local.md` | Claude Code | `claude` |
 | `~/.claude/CLAUDE.md` | Claude Code | `claude` |
@@ -76,7 +79,7 @@ require("codecompanion").setup({
         "~/.claude/CLAUDE.md",
         "docs/**/*.md",
         { path = "CLAUDE.local.md", parser = "claude" },
-        { path = "~/.config/rules", files = "*.md" },
+        { path = "~/.agents/rules", files = "*.md" },
       },
     },
   },

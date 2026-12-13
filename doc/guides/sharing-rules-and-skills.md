@@ -13,6 +13,9 @@ If your project has an `AGENTS.md` or `CLAUDE.md`, there's nothing to configure.
 | File | Location |
 |---|---|
 | `AGENTS.md`, `AGENT.md` | Current working directory |
+| `.agents/AGENTS.md` | Current working directory |
+| `~/.agents/AGENTS.md` | Your home directory |
+| `$XDG_CONFIG_HOME/agents/AGENTS.md` | `XDG_CONFIG_HOME` directory |
 | `CLAUDE.md`, `CLAUDE.local.md` | Current working directory |
 | `~/.claude/CLAUDE.md` | Your home directory |
 | `.github/copilot-instructions.md` | Current working directory |
@@ -125,7 +128,9 @@ CodeCompanion looks for skills in these directories, and a later one wins if two
 |---|---|
 | `~/.config/codecompanion/skills` | Personal |
 | `.codecompanion/skills` | Project |
+| `$XDG_CONFIG_HOME/agents/skills` | Personal, shared with other agents |
 | `~/.agents/skills` | Personal, shared with other agents |
+| `.agents/skills` | Project |
 | `~/.claude/skills` | Personal, shared with Claude Code |
 | `.claude/skills` | Project, shared with Claude Code |
 

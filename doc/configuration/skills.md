@@ -32,7 +32,9 @@ Skills are loaded from `skills.dirs`, which defaults to:
 | --- | --- |
 | `~/.config/codecompanion/skills` | Your personal skills |
 | `.codecompanion/skills` | The project's skills |
+| `$XDG_CONFIG_HOME/agents/skills` | Personal skills shared with other agents |
 | `~/.agents/skills` | Personal skills shared with other agents |
+| `.agents/skills` | The project's skills |
 | `~/.claude/skills` | Claude Code's personal skills |
 | `.claude/skills` | Claude Code's project skills |
 
