@@ -19,6 +19,7 @@ require("codecompanion").setup({
       dirs = {
         vim.fn.getcwd() .. "/.prompts",
         "~/.dotfiles/.config/prompts",
+        "$XDG_CONFIG_HOME/agents/prompts",
       },
     },
   },
