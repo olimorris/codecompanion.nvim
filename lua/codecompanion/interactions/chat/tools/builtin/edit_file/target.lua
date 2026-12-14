@@ -108,6 +108,17 @@ local function save_buffer(opts)
   return {}
 end
 
+---Compare a file's content on disk with the buffer's lines
+---@param on_disk string
+---@param lines string[]
+---@return boolean
+local function same_content(on_disk, lines)
+  -- file_utils.read keeps the final newline and the line endings the file has,
+  -- while the buffer's lines have neither, so compare one normalised form
+  local normalised = on_disk:gsub("\r\n", "\n"):gsub("\n$", "")
+  return normalised == table.concat(lines, "\n")
+end
+
 ---Reload a buffer with no unsaved changes when its file changed on disk
 ---@param bufnr number
 ---@return nil
@@ -116,14 +127,26 @@ local function reload_stale_buffer(bufnr)
     return
   end
 
-  local ok, on_disk = pcall(file_utils.read, api.nvim_buf_get_name(bufnr))
-  if not ok or on_disk == table.concat(api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n") then
+  local path = api.nvim_buf_get_name(bufnr)
+  if path == "" or vim.fn.filereadable(path) == 0 then
     return
   end
 
-  api.nvim_buf_call(bufnr, function()
+  local ok, on_disk = pcall(file_utils.read, path)
+  if not ok then
+    log:error("[Edit File Tool] Could not read %s to check for changes: %s", path, tostring(on_disk))
+    return
+  end
+  if not on_disk or same_content(on_disk, api.nvim_buf_get_lines(bufnr, 0, -1, false)) then
+    return
+  end
+
+  local reloaded, reload_err = pcall(api.nvim_buf_call, bufnr, function()
     vim.cmd("silent edit!")
   end)
+  if not reloaded then
+    log:error("[Edit File Tool] Could not reload buffer %d from disk: %s", bufnr, tostring(reload_err))
+  end
 end
 
 ---@param bufnr number

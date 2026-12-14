@@ -64,6 +64,42 @@ T["Edit File"]["reads a buffer whose file changed on disk after it was loaded"] 
   h.eq("local greeting = 'hi'\nlocal y = 2\n", child.lua_get("_G.read_raw()"))
 end
 
+T["Edit File"]["DOES NOT reload a buffer when the file on disk did not change"] = function()
+  -- The file on disk keeps its final newline and the buffer's lines do not, so a
+  -- plain compare calls every saved buffer stale. That reload throws away undo
+  -- history and reruns BufReadPost hooks for nothing.
+  child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["reloads a buffer whose file gained a line"] = function()
+  child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw("local x = 1\nlocal y = 2\n")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local y = 2", new_string = "local y = 3" })
+  ]])
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("local x = 1\nlocal y = 3\n", child.lua_get("_G.read_raw()"))
+end
+
 T["Edit File"]["keeps CRLF line endings when the model sends LF"] = function()
   child.lua([[
     _G.write_raw("local function greet()\r\n  return 'Hello, '\r\nend\r\n")
