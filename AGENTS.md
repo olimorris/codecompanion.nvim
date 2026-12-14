@@ -1,6 +1,6 @@
 # CodeCompanion.nvim
 
-This is a Neovim plugin written in Lua, which allows developers to code with LLMs and agents from within Neovim. Tests use Mini.Test with child processes. Before considering work complete, follow `.codecompanion/skills/codecompanion-reviewing-changes/SKILL.md`, which ends with the full test suite passing.
+This is a Neovim plugin written in Lua, which allows developers to code with LLMs and agents from within Neovim. Tests use Mini.Test with child processes. Before considering work complete, follow `.codecompanion/skills/codecompanion-reviewing-changes/SKILL.md`, which ends with the full test suite passing. When opening a PR, use `.github/pull_request_template.md` as the description and keep every heading.
 
 ## Commands
 
