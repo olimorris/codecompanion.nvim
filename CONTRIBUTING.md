@@ -22,6 +22,8 @@ You're welcome to use coding agents such as CodeCompanion, Claude Code or Codex 
 
 Before you open a PR, have your agent work through the [codecompanion-reviewing-changes](.codecompanion/skills/codecompanion-reviewing-changes/SKILL.md) skill. It checks the branch's names, tests and code against the style guide, then runs the formatter and the tests. `AGENTS.md` already tells agents to use it. If you wrote the code yourself, use it as a checklist.
 
+If your agent opens the PR, have it use the [PR template](.github/pull_request_template.md) as the description and keep every heading. Agents tend to write their own description instead. The AI Usage section and the checklist are still yours to answer.
+
 Every PR is held to the same standard, however it was written:
 
 - **It follows the [style guide](STYLE.md)** - this is the contract for comments, naming, function signatures and tests, and it's what the automated reviewer checks against
