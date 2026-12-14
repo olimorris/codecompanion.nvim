@@ -62,6 +62,7 @@ doc/node_modules
 .repro/
 deps/
 todo.md
+/assets
 /media
 /examples
 /memories
