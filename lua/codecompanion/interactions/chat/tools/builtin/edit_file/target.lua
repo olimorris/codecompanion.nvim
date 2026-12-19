@@ -268,8 +268,14 @@ local function reload_stale_buffer(bufnr)
     return
   end
 
+  local encoding = vim.bo[bufnr].fileencoding
+  local reload_command = "silent edit!"
+  if encoding ~= "" and not vim.bo[bufnr].bomb then
+    reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
+  end
+
   local reloaded, reload_err = pcall(api.nvim_buf_call, bufnr, function()
-    vim.cmd("silent edit!")
+    vim.cmd(reload_command)
   end)
   if not reloaded then
     log:error("[Edit File Tool] Could not reload buffer %d from disk: %s", bufnr, tostring(reload_err))

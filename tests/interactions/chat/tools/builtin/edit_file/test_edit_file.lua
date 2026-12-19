@@ -137,6 +137,38 @@ T["Edit File"]["DOES NOT reload an unchanged buffer with a cp1252 encoding"] = f
   h.eq("local x = '\252'\n", child.lua_get("_G.read_raw()"))
 end
 
+T["Edit File"]["preserves a selected cp1252 encoding when reloading a changed non-BOM file"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    _G.write_raw("local x = '" .. string.char(0x80) .. "'\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = '" .. string.char(0x80) .. "'\nlocal y = 2\n")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    return _G.run_edit({ old_string = "local x = '€'", new_string = "local x = 'ü'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("local x = '\252'\nlocal y = 2\n", child.lua_get("_G.read_raw()"))
+  h.eq("cp1252", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["keeps a selected cp1252 buffer decoded after a rejected edit"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    _G.write_raw("local x = '" .. string.char(0x80) .. "'\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = '" .. string.char(0x80) .. "'\nlocal y = 2\n")
+    return _G.run_edit({ old_string = "missing", new_string = "other" })
+  ]])
+  h.expect_contains("old_string", output)
+  h.eq("local x = '€'", child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, 1, false)[1]"))
+end
+
 T["Edit File"]["reloads a buffer when a UTF-16BE file on disk becomes UTF-16LE"] = function()
   child.lua([[
     _G.write_raw(
