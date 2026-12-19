@@ -299,6 +299,16 @@ local function is_valid_utf8(text)
   return true
 end
 
+---Whether a byte string starts with a Unicode byte-order mark
+---@param text string
+---@return boolean
+local function has_bom(text)
+  return text:sub(1, 3) == "\239\187\191"
+    or text:sub(1, 2) == "\254\255"
+    or text:sub(1, 2) == "\255\254"
+    or text:sub(1, 4) == "\000\000\254\255"
+end
+
 ---Reload a buffer with no unsaved changes when its file changed on disk
 ---@param bufnr number
 ---@return nil
@@ -323,7 +333,7 @@ local function reload_stale_buffer(bufnr)
 
   local encoding = vim.bo[bufnr].fileencoding
   local reload_command = "silent edit!"
-  if encoding ~= "" and not vim.bo[bufnr].bomb and not is_valid_utf8(on_disk) then
+  if encoding ~= "" and not has_bom(on_disk) and not is_valid_utf8(on_disk) then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
 

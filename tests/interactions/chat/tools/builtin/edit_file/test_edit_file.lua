@@ -170,6 +170,19 @@ T["Edit File"]["reloads a converted Latin-1 file as UTF-8"] = function()
   h.eq("utf-8", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
 end
 
+T["Edit File"]["reloads a cp1252 buffer converted to BOM-marked UTF-8"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    _G.write_raw("local x = '" .. string.char(0x80) .. "'\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("\239\187\191local x = '\195\169'\n")
+    return _G.run_edit({ old_string = "local x = 'é'", new_string = "local x = 'ü'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("\239\187\191local x = '\195\188'\n", child.lua_get("_G.read_raw()"))
+  h.eq("utf-8", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
 T["Edit File"]["keeps a selected cp1252 buffer decoded after a rejected edit"] = function()
   local output = child.lua([[
     vim.o.fileencodings = "ucs-bom,utf-8,latin1"
