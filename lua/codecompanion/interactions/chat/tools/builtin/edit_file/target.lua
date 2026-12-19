@@ -166,29 +166,32 @@ local function encode_content(opts)
     local bytes = {}
     for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
       if codepoint > 255 then
+        log:error("[Edit File Tool] Could not encode content as %s: character out of range", encoding)
         return nil
       end
       bytes[#bytes + 1] = string.char(codepoint)
     end
     return table.concat(bytes)
   end
-  if encoding == "utf-16le" or encoding == "ucs-2le" then
+  if encoding == "utf-16le" then
     return encode_utf16({ content = opts.content, big_endian = false })
   end
-  if encoding == "utf-16be" or encoding == "ucs-2be" or encoding == "utf-16" or encoding == "ucs-2" then
+  if encoding == "utf-16be" then
     return encode_utf16({ content = opts.content, big_endian = true })
   end
-  if encoding == "utf-32le" or encoding == "ucs-4le" then
+  if encoding == "utf-32le" then
     return encode_utf32({ content = opts.content, big_endian = false })
   end
-  if encoding == "utf-32be" or encoding == "ucs-4be" or encoding == "utf-32" or encoding == "ucs-4" then
+  if encoding == "utf-32be" then
     return encode_utf32({ content = opts.content, big_endian = true })
   end
   local ok, converted = pcall(vim.fn.iconv, opts.content, "utf-8", encoding)
   if not ok then
+    log:error("[Edit File Tool] Could not convert content from utf-8 to %s: %s", encoding, converted)
     return nil
   end
   if converted == "" and opts.content ~= "" then
+    log:error("[Edit File Tool] Could not convert content from utf-8 to %s: empty result", encoding)
     return nil
   end
   return converted

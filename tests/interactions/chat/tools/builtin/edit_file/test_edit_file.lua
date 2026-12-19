@@ -123,19 +123,18 @@ end
 
 T["Edit File"]["DOES NOT reload an unchanged buffer with a cp1252 encoding"] = function()
   child.lua([[
-    _G.write_raw("local x = 1\n")
-    vim.cmd("edit " .. _G.TEST_FILE)
-    vim.bo.fileencoding = "cp1252"
+    _G.write_raw("local x = '\233'\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
     _G.reloads = 0
     vim.api.nvim_create_autocmd("BufReadPost", {
       callback = function()
         _G.reloads = _G.reloads + 1
       end,
     })
-    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+    _G.run_edit({ old_string = "local x = 'é'", new_string = "local x = 'ü'" })
   ]])
   h.eq(0, child.lua_get("_G.reloads"))
-  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+  h.eq("local x = '\252'\n", child.lua_get("_G.read_raw()"))
 end
 
 T["Edit File"]["reloads a buffer when a UTF-16BE file on disk becomes UTF-16LE"] = function()
