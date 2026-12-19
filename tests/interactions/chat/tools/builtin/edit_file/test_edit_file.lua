@@ -271,6 +271,17 @@ T["Edit File"]["DOES NOT reload an open buffer whose file grew OVER the size lim
   h.eq({ "local x = 1" }, child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, -1, false)"))
 end
 
+T["Edit File"]["edits an unsaved named buffer whose file does not exist on disk"] = function()
+  local output = child.lua([[
+    vim.cmd("edit " .. _G.TEST_FILE)
+    local bufnr = vim.fn.bufnr(_G.TEST_FILE)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local x = 1" })
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
 T["Edit File"]["DOES NOT edit a file OVER the size limit"] = function()
   local output = child.lua([[
     _G.write_raw(string.rep("x", 2 * 1024 * 1024) .. "\nlocal x = 1\n")

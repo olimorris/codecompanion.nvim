@@ -24,11 +24,12 @@ local M = {}
 local function check_file(opts)
   local filepath = opts.filepath
   local path = file_utils.validate_and_normalize_path(filepath)
-  if not file_utils.exists(path) or file_utils.is_dir(path) then
+  local exists = file_utils.exists(path)
+  if opts.must_exist and (not exists or file_utils.is_dir(path)) then
     return { error = fmt("`%s` does not exist. Use the path of an existing file", filepath) }
   end
 
-  local stat = vim.uv.fs_stat(path)
+  local stat = exists and not file_utils.is_dir(path) and vim.uv.fs_stat(path) or nil
   if stat and stat.size > opts.file_size_limit_mb * 1024 * 1024 then
     return {
       error = fmt("`%s` is larger than the %s MB limit for editing", filepath, opts.file_size_limit_mb),
@@ -42,7 +43,11 @@ end
 ---@return { target?: CodeCompanion.Tool.EditFile.Target, error?: string }
 local function read_from_disk(opts)
   local filepath = opts.filepath
-  local checked = check_file(opts)
+  local checked = check_file({
+    filepath = opts.filepath,
+    file_size_limit_mb = opts.file_size_limit_mb,
+    must_exist = true,
+  })
   if checked.error then
     return { error = checked.error }
   end
@@ -365,8 +370,7 @@ function M.find(opts)
     return read_from_disk(opts)
   end
 
-  -- The open buffer may be small while the file on disk has grown since it was
-  -- loaded. Check the disk size before reload_stale_buffer() reads the whole file.
+  -- Check disk size before reloading because the file may have grown since the buffer was loaded.
   local checked = check_file(opts)
   if checked.error then
     return { error = checked.error }
