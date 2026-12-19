@@ -246,6 +246,59 @@ local function has_same_content(opts)
   return opts.on_disk == encoded
 end
 
+---Whether a byte string is valid UTF-8
+---@param text string
+---@return boolean
+local function is_valid_utf8(text)
+  local i, n = 1, #text
+  while i <= n do
+    local c = string.byte(text, i)
+    if c < 0x80 then
+      i = i + 1
+    elseif c >= 0xC2 and c <= 0xDF then
+      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
+      if not c2 or c2 < 0x80 or c2 > 0xBF then
+        return false
+      end
+      i = i + 2
+    elseif c >= 0xE0 and c <= 0xEF then
+      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
+      local c3 = i + 2 <= n and string.byte(text, i + 2) or nil
+      if not c2 or not c3 or c2 < 0x80 or c2 > 0xBF or c3 < 0x80 or c3 > 0xBF then
+        return false
+      end
+      if (c == 0xE0 and c2 < 0xA0) or (c == 0xED and c2 > 0x9F) then
+        return false
+      end
+      i = i + 3
+    elseif c >= 0xF0 and c <= 0xF4 then
+      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
+      local c3 = i + 2 <= n and string.byte(text, i + 2) or nil
+      local c4 = i + 3 <= n and string.byte(text, i + 3) or nil
+      if
+        not c2
+        or not c3
+        or not c4
+        or c2 < 0x80
+        or c2 > 0xBF
+        or c3 < 0x80
+        or c3 > 0xBF
+        or c4 < 0x80
+        or c4 > 0xBF
+      then
+        return false
+      end
+      if (c == 0xF0 and c2 < 0x90) or (c == 0xF4 and c2 > 0x8F) then
+        return false
+      end
+      i = i + 4
+    else
+      return false
+    end
+  end
+  return true
+end
+
 ---Reload a buffer with no unsaved changes when its file changed on disk
 ---@param bufnr number
 ---@return nil
@@ -270,7 +323,7 @@ local function reload_stale_buffer(bufnr)
 
   local encoding = vim.bo[bufnr].fileencoding
   local reload_command = "silent edit!"
-  if encoding ~= "" and not vim.bo[bufnr].bomb then
+  if encoding ~= "" and not vim.bo[bufnr].bomb and not is_valid_utf8(on_disk) then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
 
