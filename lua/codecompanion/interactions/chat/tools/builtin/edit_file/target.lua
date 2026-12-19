@@ -24,11 +24,12 @@ local M = {}
 local function check_file(opts)
   local filepath = opts.filepath
   local path = file_utils.validate_and_normalize_path(filepath)
-  if not file_utils.exists(path) or file_utils.is_dir(path) then
+  local exists = file_utils.exists(path)
+  if opts.must_exist and (not exists or file_utils.is_dir(path)) then
     return { error = fmt("`%s` does not exist. Use the path of an existing file", filepath) }
   end
 
-  local stat = vim.uv.fs_stat(path)
+  local stat = exists and not file_utils.is_dir(path) and vim.uv.fs_stat(path) or nil
   if stat and stat.size > opts.file_size_limit_mb * 1024 * 1024 then
     return {
       error = fmt("`%s` is larger than the %s MB limit for editing", filepath, opts.file_size_limit_mb),
@@ -42,7 +43,11 @@ end
 ---@return { target?: CodeCompanion.Tool.EditFile.Target, error?: string }
 local function read_from_disk(opts)
   local filepath = opts.filepath
-  local checked = check_file(opts)
+  local checked = check_file({
+    filepath = opts.filepath,
+    file_size_limit_mb = opts.file_size_limit_mb,
+    must_exist = true,
+  })
   if checked.error then
     return { error = checked.error }
   end
@@ -108,12 +113,176 @@ local function save_buffer(opts)
   return {}
 end
 
+local UTF16_BMP_MAX = 0xffff
+local UTF16_SURROGATE_OFFSET = 0x10000
+local UTF16_HIGH_SURROGATE = 0xd800
+local UTF16_LOW_SURROGATE = 0xdc00
+local UTF16_SURROGATE_UNITS = 0x400
+local BYTE_SIZE = 256
+local UTF32_BYTE_3_DIVISOR = BYTE_SIZE ^ 2
+local UTF32_BYTE_4_DIVISOR = BYTE_SIZE ^ 3
+
+---@param opts { content: string, big_endian: boolean }
+---@return string
+local function encode_utf16(opts)
+  local bytes = {}
+  for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
+    local units
+    if codepoint > UTF16_BMP_MAX then
+      codepoint = codepoint - UTF16_SURROGATE_OFFSET
+      units = {
+        UTF16_HIGH_SURROGATE + math.floor(codepoint / UTF16_SURROGATE_UNITS),
+        UTF16_LOW_SURROGATE + codepoint % UTF16_SURROGATE_UNITS,
+      }
+    else
+      units = { codepoint }
+    end
+    for _, unit in ipairs(units) do
+      local high, low = math.floor(unit / BYTE_SIZE), unit % BYTE_SIZE
+      bytes[#bytes + 1] = opts.big_endian and string.char(high, low) or string.char(low, high)
+    end
+  end
+  return table.concat(bytes)
+end
+
+---@param opts { content: string, big_endian: boolean }
+---@return string
+local function encode_utf32(opts)
+  local bytes = {}
+  for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
+    local byte_1 = codepoint % BYTE_SIZE
+    local byte_2 = math.floor(codepoint / BYTE_SIZE) % BYTE_SIZE
+    local byte_3 = math.floor(codepoint / UTF32_BYTE_3_DIVISOR) % BYTE_SIZE
+    local byte_4 = math.floor(codepoint / UTF32_BYTE_4_DIVISOR) % BYTE_SIZE
+    bytes[#bytes + 1] = opts.big_endian and string.char(byte_4, byte_3, byte_2, byte_1)
+      or string.char(byte_1, byte_2, byte_3, byte_4)
+  end
+  return table.concat(bytes)
+end
+
+---@param opts { content: string, encoding: string }
+---@return string|nil
+local function encode_content(opts)
+  local encoding = opts.encoding
+  if encoding == "utf-8" then
+    return opts.content
+  end
+  if encoding == "latin1" or encoding == "iso-8859-1" then
+    local bytes = {}
+    for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
+      if codepoint > 255 then
+        log:error("[Edit File Tool] Could not encode content as %s: character out of range", encoding)
+        return nil
+      end
+      bytes[#bytes + 1] = string.char(codepoint)
+    end
+    return table.concat(bytes)
+  end
+  if encoding == "utf-16le" then
+    return encode_utf16({ content = opts.content, big_endian = false })
+  end
+  if encoding == "utf-16be" then
+    return encode_utf16({ content = opts.content, big_endian = true })
+  end
+  if encoding == "utf-32le" then
+    return encode_utf32({ content = opts.content, big_endian = false })
+  end
+  if encoding == "utf-32be" then
+    return encode_utf32({ content = opts.content, big_endian = true })
+  end
+  local ok, converted = pcall(vim.fn.iconv, opts.content, "utf-8", encoding)
+  if not ok then
+    log:error("[Edit File Tool] Could not convert content from utf-8 to %s: %s", encoding, converted)
+    return nil
+  end
+  if converted == "" and opts.content ~= "" then
+    log:error("[Edit File Tool] Could not convert content from utf-8 to %s: empty result", encoding)
+    return nil
+  end
+  return converted
+end
+
+---@param encoding string
+---@return string
+local function get_bom(encoding)
+  return ({
+    ["utf-8"] = "\239\187\191",
+    ["utf-16le"] = "\255\254",
+    ["utf-16be"] = "\254\255",
+    ["utf-32le"] = "\255\254\0\0",
+    ["utf-32be"] = "\0\0\254\255",
+  })[encoding] or ""
+end
+
+---Check a file on disk matches the buffer's lines, format, encoding and BOM
+---@param opts { on_disk: string, bufnr: number }
+---@return boolean
+local function has_same_content(opts)
+  local bufnr = opts.bufnr
+  local eol = ({ unix = "\n", dos = "\r\n", mac = "\r" })[vim.bo[bufnr].fileformat]
+  local content = table.concat(api.nvim_buf_get_lines(bufnr, 0, -1, false), eol)
+  if vim.bo[bufnr].endofline then
+    content = content .. eol
+  end
+  local encoding = vim.bo[bufnr].fileencoding:lower()
+  if encoding == "" then
+    encoding = "utf-8"
+  elseif encoding == "utf-16" or encoding == "ucs-2" or encoding == "ucs-2be" then
+    encoding = "utf-16be"
+  elseif encoding == "ucs-2le" then
+    encoding = "utf-16le"
+  elseif encoding == "utf-32" or encoding == "ucs-4" or encoding == "ucs-4be" then
+    encoding = "utf-32be"
+  elseif encoding == "ucs-4le" then
+    encoding = "utf-32le"
+  end
+  local ok, encoded = pcall(encode_content, { content = content, encoding = encoding })
+  if not ok or not encoded then
+    return false
+  end
+  if vim.bo[bufnr].bomb then
+    encoded = get_bom(encoding) .. encoded
+  end
+  return opts.on_disk == encoded
+end
+
+---Reload a buffer with no unsaved changes when its file changed on disk
+---@param bufnr number
+---@return nil
+local function reload_stale_buffer(bufnr)
+  if vim.bo[bufnr].modified then
+    return
+  end
+
+  local path = api.nvim_buf_get_name(bufnr)
+  if path == "" or not file_utils.exists(path) or file_utils.is_dir(path) then
+    return
+  end
+
+  local ok, on_disk = pcall(file_utils.read, path)
+  if not ok then
+    log:error("[Edit File Tool] Could not read %s to check for changes: %s", path, tostring(on_disk))
+    return
+  end
+  if has_same_content({ on_disk = on_disk, bufnr = bufnr }) then
+    return
+  end
+
+  local reloaded, reload_err = pcall(api.nvim_buf_call, bufnr, function()
+    vim.cmd("silent edit!")
+  end)
+  if not reloaded then
+    log:error("[Edit File Tool] Could not reload buffer %d from disk: %s", bufnr, tostring(reload_err))
+  end
+end
+
 ---@param bufnr number
 ---@return { target: CodeCompanion.Tool.EditFile.Target }
 local function read_from_buffer(bufnr)
   if not api.nvim_buf_is_loaded(bufnr) then
     vim.fn.bufload(bufnr)
   end
+  reload_stale_buffer(bufnr)
   local path = api.nvim_buf_get_name(bufnr)
   local original_lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 
@@ -201,11 +370,10 @@ function M.find(opts)
     return read_from_disk(opts)
   end
 
-  if opts.must_exist then
-    local checked = check_file(opts)
-    if checked.error then
-      return { error = checked.error }
-    end
+  -- Check disk size before reloading because the file may have grown since the buffer was loaded.
+  local checked = check_file(opts)
+  if checked.error then
+    return { error = checked.error }
   end
 
   return read_from_buffer(bufnr)

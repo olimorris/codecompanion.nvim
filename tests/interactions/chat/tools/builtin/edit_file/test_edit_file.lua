@@ -32,6 +32,13 @@ local T = new_set({
           f:close()
           return content
         end
+
+        _G.read_hex = function()
+          local content = _G.read_raw()
+          return (content:gsub(".", function(char)
+            return string.format("%02x", char:byte())
+          end))
+        end
       ]])
     end,
     post_case = function()
@@ -51,6 +58,137 @@ T["Edit File"]["edits a file"] = function()
     _G.write_raw("local x = 1\nlocal y = 2\n")
     _G.run_edit({ old_string = "local y = 2", new_string = "local y = 3" })
   ]])
+  h.eq("local x = 1\nlocal y = 3\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["reads a buffer whose file changed on disk after it was loaded"] = function()
+  child.lua([[
+    _G.write_raw("local greeting = 'hello'\nlocal y = 2\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw("local greeting = 'world'\nlocal y = 2\n")
+    _G.run_edit({ old_string = "local greeting = 'world'", new_string = "local greeting = 'hi'" })
+  ]])
+  h.eq("local greeting = 'hi'\nlocal y = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["DOES NOT reload a buffer when the file on disk did not change"] = function()
+  child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["DOES NOT reload an unchanged buffer with a UTF-8 BOM"] = function()
+  child.lua([[
+    _G.write_raw("\239\187\191local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("\239\187\191local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["DOES NOT reload an unchanged buffer with a UTF-16LE BOM"] = function()
+  child.lua([[
+    _G.write_raw(
+      "\255\254\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010\000"
+    )
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("fffe6c006f00630061006c002000780020003d00200032000a00", child.lua_get("_G.read_hex()"))
+end
+
+T["Edit File"]["DOES NOT reload an unchanged buffer with a cp1252 encoding"] = function()
+  child.lua([[
+    _G.write_raw("local x = '\233'\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 'é'", new_string = "local x = 'ü'" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("local x = '\252'\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["reloads a buffer when a UTF-16BE file on disk becomes UTF-16LE"] = function()
+  child.lua([[
+    _G.write_raw(
+      "\254\255\000\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010"
+    )
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw(
+      "\255\254\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010\000"
+    )
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("fffe6c006f00630061006c002000780020003d00200032000a00", child.lua_get("_G.read_hex()"))
+end
+
+T["Edit File"]["reloads a buffer when the file on disk changed from CRLF to LF"] = function()
+  child.lua([[
+    _G.write_raw("local x = 1\r\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw("local x = 1\n")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["reloads a buffer whose file gained a line"] = function()
+  child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw("local x = 1\nlocal y = 2\n")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local y = 2", new_string = "local y = 3" })
+  ]])
+  h.eq(1, child.lua_get("_G.reloads"))
   h.eq("local x = 1\nlocal y = 3\n", child.lua_get("_G.read_raw()"))
 end
 
@@ -120,6 +258,28 @@ T["Edit File"]["DOES NOT overwrite a BUFFER that changed during review"] = funct
   ]])
   h.expect_contains("the buffer changed after the edit was proposed", output)
   h.eq({ "local x = 99" }, child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, -1, false)"))
+end
+
+T["Edit File"]["DOES NOT reload an open buffer whose file grew OVER the size limit"] = function()
+  local output = child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw(string.rep("x", 2 * 1024 * 1024) .. "\nlocal x = 1\n")
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("larger than the 2 MB limit", output)
+  h.eq({ "local x = 1" }, child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, -1, false)"))
+end
+
+T["Edit File"]["edits an unsaved named buffer whose file does not exist on disk"] = function()
+  local output = child.lua([[
+    vim.cmd("edit " .. _G.TEST_FILE)
+    local bufnr = vim.fn.bufnr(_G.TEST_FILE)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "local x = 1" })
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
 end
 
 T["Edit File"]["DOES NOT edit a file OVER the size limit"] = function()
