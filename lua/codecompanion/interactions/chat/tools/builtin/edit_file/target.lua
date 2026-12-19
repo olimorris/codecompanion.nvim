@@ -323,7 +323,6 @@ local function is_valid_utf8(text)
   return true
 end
 
----Whether a byte string starts with a Unicode byte-order mark
 ---@param text string
 ---@return boolean
 local function has_bom(text)
