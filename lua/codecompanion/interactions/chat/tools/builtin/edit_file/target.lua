@@ -108,15 +108,112 @@ local function save_buffer(opts)
   return {}
 end
 
----Compare a file's content on disk with the buffer's lines
----@param on_disk string
----@param lines string[]
+---@param content string
+---@param big_endian boolean
+---@return string
+local function encode_utf16(content, big_endian)
+  local bytes = {}
+  for _, codepoint in ipairs(vim.fn.str2list(content)) do
+    local units
+    if codepoint > 0xffff then
+      codepoint = codepoint - 0x10000
+      units = { 0xd800 + math.floor(codepoint / 0x400), 0xdc00 + codepoint % 0x400 }
+    else
+      units = { codepoint }
+    end
+    for _, unit in ipairs(units) do
+      local high, low = math.floor(unit / 256), unit % 256
+      bytes[#bytes + 1] = big_endian and string.char(high, low) or string.char(low, high)
+    end
+  end
+  return table.concat(bytes)
+end
+
+---@param content string
+---@param big_endian boolean
+---@return string
+local function encode_utf32(content, big_endian)
+  local bytes = {}
+  for _, codepoint in ipairs(vim.fn.str2list(content)) do
+    local b1 = codepoint % 256
+    local b2 = math.floor(codepoint / 256) % 256
+    local b3 = math.floor(codepoint / 65536) % 256
+    local b4 = math.floor(codepoint / 16777216) % 256
+    bytes[#bytes + 1] = big_endian and string.char(b4, b3, b2, b1) or string.char(b1, b2, b3, b4)
+  end
+  return table.concat(bytes)
+end
+
+---@param opts { content: string, encoding: string }
+---@return string|nil
+local function encode_content(opts)
+  local encoding = opts.encoding
+  if encoding == "utf-8" then
+    return opts.content
+  end
+  if encoding == "latin1" or encoding == "iso-8859-1" then
+    local bytes = {}
+    for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
+      if codepoint > 255 then
+        return nil
+      end
+      bytes[#bytes + 1] = string.char(codepoint)
+    end
+    return table.concat(bytes)
+  end
+  if encoding == "utf-16le" or encoding == "ucs-2le" then
+    return encode_utf16(opts.content, false)
+  end
+  if encoding == "utf-16be" or encoding == "ucs-2be" then
+    return encode_utf16(opts.content, true)
+  end
+  if encoding == "utf-32le" or encoding == "ucs-4le" then
+    return encode_utf32(opts.content, false)
+  end
+  if encoding == "utf-32be" or encoding == "ucs-4be" then
+    return encode_utf32(opts.content, true)
+  end
+  return nil
+end
+
+---@param encoding string
+---@return string
+local function get_bom(encoding)
+  return ({
+    ["utf-8"] = "\239\187\191",
+    ["utf-16le"] = "\255\254",
+    ["utf-16be"] = "\254\255",
+    ["utf-32le"] = "\255\254\0\0",
+    ["utf-32be"] = "\0\0\254\255",
+  })[encoding] or ""
+end
+
+---Check a file on disk matches the buffer's lines, format, encoding and BOM
+---@param opts { on_disk: string, bufnr: number }
 ---@return boolean
-local function same_content(on_disk, lines)
-  -- file_utils.read keeps the final newline and the line endings the file has,
-  -- while the buffer's lines have neither, so compare one normalised form
-  local normalised = on_disk:gsub("\r\n", "\n"):gsub("\n$", "")
-  return normalised == table.concat(lines, "\n")
+local function has_same_content(opts)
+  local bufnr = opts.bufnr
+  local eol = ({ unix = "\n", dos = "\r\n", mac = "\r" })[vim.bo[bufnr].fileformat] or "\n"
+  local content = table.concat(api.nvim_buf_get_lines(bufnr, 0, -1, false), eol)
+  if vim.bo[bufnr].endofline then
+    content = content .. eol
+  end
+  local encoding = vim.bo[bufnr].fileencoding:lower()
+  if encoding == "" then
+    encoding = "utf-8"
+  elseif encoding == "utf-16" or encoding == "ucs-2" then
+    encoding = opts.on_disk:sub(1, 2) == "\254\255" and "utf-16be" or "utf-16le"
+  elseif encoding == "utf-32" or encoding == "ucs-4" then
+    encoding = opts.on_disk:sub(1, 4) == "\0\0\254\255" and "utf-32be" or "utf-32le"
+  end
+  local ok, encoded = pcall(encode_content, { content = content, encoding = encoding })
+  if not ok or not encoded then
+    return false
+  end
+  if vim.bo[bufnr].bomb then
+    encoded = get_bom(encoding) .. encoded
+  end
+  return opts.on_disk == encoded
 end
 
 ---Reload a buffer with no unsaved changes when its file changed on disk
@@ -128,7 +225,7 @@ local function reload_stale_buffer(bufnr)
   end
 
   local path = api.nvim_buf_get_name(bufnr)
-  if path == "" or vim.fn.filereadable(path) == 0 then
+  if path == "" or not file_utils.exists(path) or file_utils.is_dir(path) then
     return
   end
 
@@ -137,7 +234,7 @@ local function reload_stale_buffer(bufnr)
     log:error("[Edit File Tool] Could not read %s to check for changes: %s", path, tostring(on_disk))
     return
   end
-  if not on_disk or same_content(on_disk, api.nvim_buf_get_lines(bufnr, 0, -1, false)) then
+  if has_same_content({ on_disk = on_disk, bufnr = bufnr }) then
     return
   end
 
