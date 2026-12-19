@@ -365,11 +365,11 @@ function M.find(opts)
     return read_from_disk(opts)
   end
 
-  if opts.must_exist then
-    local checked = check_file(opts)
-    if checked.error then
-      return { error = checked.error }
-    end
+  -- The open buffer may be small while the file on disk has grown since it was
+  -- loaded. Check the disk size before reload_stale_buffer() reads the whole file.
+  local checked = check_file(opts)
+  if checked.error then
+    return { error = checked.error }
   end
 
   return read_from_buffer(bufnr)

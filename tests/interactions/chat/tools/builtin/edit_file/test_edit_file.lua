@@ -260,6 +260,17 @@ T["Edit File"]["DOES NOT overwrite a BUFFER that changed during review"] = funct
   h.eq({ "local x = 99" }, child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, -1, false)"))
 end
 
+T["Edit File"]["DOES NOT reload an open buffer whose file grew OVER the size limit"] = function()
+  local output = child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw(string.rep("x", 2 * 1024 * 1024) .. "\nlocal x = 1\n")
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("larger than the 2 MB limit", output)
+  h.eq({ "local x = 1" }, child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 0, -1, false)"))
+end
+
 T["Edit File"]["DOES NOT edit a file OVER the size limit"] = function()
   local output = child.lua([[
     _G.write_raw(string.rep("x", 2 * 1024 * 1024) .. "\nlocal x = 1\n")
