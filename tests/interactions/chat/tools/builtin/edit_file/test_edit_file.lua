@@ -170,6 +170,37 @@ T["Edit File"]["reloads a converted Latin-1 file as UTF-8"] = function()
   h.eq("utf-8", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
 end
 
+T["Edit File"]["reloads a UTF-8 buffer converted to Latin-1"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    _G.write_raw("local x = 'é'\n")
+    vim.cmd("edit " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = '\233'\nlocal y = 2\n")
+    return _G.run_edit({ old_string = "local x = 'é'", new_string = "local x = 'ü'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = '\252'\nlocal y = 2\n", child.lua_get("_G.read_raw()"))
+  h.eq("latin1", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["keeps a UTF-16LE encoding when reloading a BOM-less changed file"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    _G.write_raw(
+      "\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010\000"
+    )
+    vim.cmd("edit ++enc=utf-16le " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw(
+      "\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010\000"
+        .. "\108\000\111\000\099\000\097\000\108\000\032\000\121\000\032\000\061\000\032\000\050\000\010\000"
+    )
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local y = 2", child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 1, 2, false)[1]"))
+  h.eq("utf-16le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
 T["Edit File"]["reloads a cp1252 buffer converted to BOM-marked UTF-8"] = function()
   local output = child.lua([[
     vim.o.fileencodings = "ucs-bom,utf-8,latin1"

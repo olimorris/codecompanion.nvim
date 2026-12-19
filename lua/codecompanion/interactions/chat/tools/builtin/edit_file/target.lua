@@ -246,52 +246,76 @@ local function has_same_content(opts)
   return opts.on_disk == encoded
 end
 
----Whether a byte string is valid UTF-8
+-- Byte boundaries for UTF-8 validation.
+local UTF8_ONE_BYTE_MAX = 0x7F
+local UTF8_TWO_BYTE_MIN = 0xC2 -- C0/C1 would encode overlong values
+local UTF8_TWO_BYTE_MAX = 0xDF
+local UTF8_THREE_BYTE_MIN = 0xE0
+local UTF8_THREE_BYTE_MAX = 0xEF
+local UTF8_FOUR_BYTE_MIN = 0xF0
+local UTF8_FOUR_BYTE_MAX = 0xF4
+local UTF8_CONTINUATION_MIN = 0x80
+local UTF8_CONTINUATION_MAX = 0xBF
+local UTF8_OVERLONG_THREE_BYTE_SECOND_MAX = 0xA0 -- E0 80..9F are overlong
+local UTF8_SURROGATE_SECOND_MIN = 0xA0 -- ED A0..BF are surrogates
+local UTF8_OVERLONG_FOUR_BYTE_SECOND_MAX = 0x90 -- F0 80..8F are overlong
+local UTF8_MAX_CODE_POINT_SECOND_MAX = 0x8F -- F4 90..BF exceed U+10FFFF
+
 ---@param text string
 ---@return boolean
 local function is_valid_utf8(text)
-  local i, n = 1, #text
-  while i <= n do
-    local c = string.byte(text, i)
-    if c < 0x80 then
-      i = i + 1
-    elseif c >= 0xC2 and c <= 0xDF then
-      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
-      if not c2 or c2 < 0x80 or c2 > 0xBF then
+  local byte_index = 1
+  local byte_count = #text
+  local function continuation_byte(offset)
+    if byte_index + offset > byte_count then
+      return nil
+    end
+    return string.byte(text, byte_index + offset)
+  end
+  local function is_continuation(byte)
+    return byte ~= nil and byte >= UTF8_CONTINUATION_MIN and byte <= UTF8_CONTINUATION_MAX
+  end
+  while byte_index <= byte_count do
+    local leading_byte = string.byte(text, byte_index)
+    if leading_byte <= UTF8_ONE_BYTE_MAX then
+      byte_index = byte_index + 1
+    elseif leading_byte >= UTF8_TWO_BYTE_MIN and leading_byte <= UTF8_TWO_BYTE_MAX then
+      local second_byte = continuation_byte(1)
+      if not is_continuation(second_byte) then
         return false
       end
-      i = i + 2
-    elseif c >= 0xE0 and c <= 0xEF then
-      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
-      local c3 = i + 2 <= n and string.byte(text, i + 2) or nil
-      if not c2 or not c3 or c2 < 0x80 or c2 > 0xBF or c3 < 0x80 or c3 > 0xBF then
+      byte_index = byte_index + 2
+    elseif leading_byte >= UTF8_THREE_BYTE_MIN and leading_byte <= UTF8_THREE_BYTE_MAX then
+      local second_byte = continuation_byte(1)
+      local third_byte = continuation_byte(2)
+      if not is_continuation(second_byte) or not is_continuation(third_byte) then
         return false
       end
-      if (c == 0xE0 and c2 < 0xA0) or (c == 0xED and c2 > 0x9F) then
+      if leading_byte == UTF8_THREE_BYTE_MIN and second_byte < UTF8_OVERLONG_THREE_BYTE_SECOND_MAX then
         return false
       end
-      i = i + 3
-    elseif c >= 0xF0 and c <= 0xF4 then
-      local c2 = i + 1 <= n and string.byte(text, i + 1) or nil
-      local c3 = i + 2 <= n and string.byte(text, i + 2) or nil
-      local c4 = i + 3 <= n and string.byte(text, i + 3) or nil
+      if leading_byte == UTF8_THREE_BYTE_MAX - 2 and second_byte >= UTF8_SURROGATE_SECOND_MIN then
+        return false
+      end
+      byte_index = byte_index + 3
+    elseif leading_byte >= UTF8_FOUR_BYTE_MIN and leading_byte <= UTF8_FOUR_BYTE_MAX then
+      local second_byte = continuation_byte(1)
+      local third_byte = continuation_byte(2)
+      local fourth_byte = continuation_byte(3)
       if
-        not c2
-        or not c3
-        or not c4
-        or c2 < 0x80
-        or c2 > 0xBF
-        or c3 < 0x80
-        or c3 > 0xBF
-        or c4 < 0x80
-        or c4 > 0xBF
+        not is_continuation(second_byte)
+        or not is_continuation(third_byte)
+        or not is_continuation(fourth_byte)
       then
         return false
       end
-      if (c == 0xF0 and c2 < 0x90) or (c == 0xF4 and c2 > 0x8F) then
+      if leading_byte == UTF8_FOUR_BYTE_MIN and second_byte < UTF8_OVERLONG_FOUR_BYTE_SECOND_MAX then
         return false
       end
-      i = i + 4
+      if leading_byte == UTF8_FOUR_BYTE_MAX and second_byte > UTF8_MAX_CODE_POINT_SECOND_MAX then
+        return false
+      end
+      byte_index = byte_index + 4
     else
       return false
     end
@@ -332,8 +356,15 @@ local function reload_stale_buffer(bufnr)
   end
 
   local encoding = vim.bo[bufnr].fileencoding
+  local lower_encoding = encoding:lower()
+  local is_wide_encoding = lower_encoding:match("^utf%-16") ~= nil or lower_encoding:match("^utf%-32") ~= nil
   local reload_command = "silent edit!"
-  if encoding ~= "" and not has_bom(on_disk) and not is_valid_utf8(on_disk) then
+  if
+    encoding ~= ""
+    and not has_bom(on_disk)
+    and lower_encoding ~= "utf-8"
+    and (is_wide_encoding or not is_valid_utf8(on_disk))
+  then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
 
