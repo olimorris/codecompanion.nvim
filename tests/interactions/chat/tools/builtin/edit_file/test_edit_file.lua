@@ -121,6 +121,44 @@ T["Edit File"]["DOES NOT reload an unchanged buffer with a UTF-16LE BOM"] = func
   h.eq("fffe6c006f00630061006c002000780020003d00200032000a00", child.lua_get("_G.read_hex()"))
 end
 
+T["Edit File"]["DOES NOT reload an unchanged buffer with a cp1252 encoding"] = function()
+  child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit " .. _G.TEST_FILE)
+    vim.bo.fileencoding = "cp1252"
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(0, child.lua_get("_G.reloads"))
+  h.eq("local x = 2\n", child.lua_get("_G.read_raw()"))
+end
+
+T["Edit File"]["reloads a buffer when a UTF-16BE file on disk becomes UTF-16LE"] = function()
+  child.lua([[
+    _G.write_raw(
+      "\254\255\000\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010"
+    )
+    vim.cmd("edit " .. _G.TEST_FILE)
+    _G.write_raw(
+      "\255\254\108\000\111\000\099\000\097\000\108\000\032\000\120\000\032\000\061\000\032\000\049\000\010\000"
+    )
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("fffe6c006f00630061006c002000780020003d00200032000a00", child.lua_get("_G.read_hex()"))
+end
+
 T["Edit File"]["reloads a buffer when the file on disk changed from CRLF to LF"] = function()
   child.lua([[
     _G.write_raw("local x = 1\r\n")

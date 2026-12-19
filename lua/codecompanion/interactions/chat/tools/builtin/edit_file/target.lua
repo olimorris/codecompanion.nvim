@@ -108,38 +108,49 @@ local function save_buffer(opts)
   return {}
 end
 
----@param content string
----@param big_endian boolean
+local UTF16_BMP_MAX = 0xffff
+local UTF16_SURROGATE_OFFSET = 0x10000
+local UTF16_HIGH_SURROGATE = 0xd800
+local UTF16_LOW_SURROGATE = 0xdc00
+local UTF16_SURROGATE_UNITS = 0x400
+local BYTE_SIZE = 256
+local UTF32_BYTE_3_DIVISOR = BYTE_SIZE ^ 2
+local UTF32_BYTE_4_DIVISOR = BYTE_SIZE ^ 3
+
+---@param opts { content: string, big_endian: boolean }
 ---@return string
-local function encode_utf16(content, big_endian)
+local function encode_utf16(opts)
   local bytes = {}
-  for _, codepoint in ipairs(vim.fn.str2list(content)) do
+  for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
     local units
-    if codepoint > 0xffff then
-      codepoint = codepoint - 0x10000
-      units = { 0xd800 + math.floor(codepoint / 0x400), 0xdc00 + codepoint % 0x400 }
+    if codepoint > UTF16_BMP_MAX then
+      codepoint = codepoint - UTF16_SURROGATE_OFFSET
+      units = {
+        UTF16_HIGH_SURROGATE + math.floor(codepoint / UTF16_SURROGATE_UNITS),
+        UTF16_LOW_SURROGATE + codepoint % UTF16_SURROGATE_UNITS,
+      }
     else
       units = { codepoint }
     end
     for _, unit in ipairs(units) do
-      local high, low = math.floor(unit / 256), unit % 256
-      bytes[#bytes + 1] = big_endian and string.char(high, low) or string.char(low, high)
+      local high, low = math.floor(unit / BYTE_SIZE), unit % BYTE_SIZE
+      bytes[#bytes + 1] = opts.big_endian and string.char(high, low) or string.char(low, high)
     end
   end
   return table.concat(bytes)
 end
 
----@param content string
----@param big_endian boolean
+---@param opts { content: string, big_endian: boolean }
 ---@return string
-local function encode_utf32(content, big_endian)
+local function encode_utf32(opts)
   local bytes = {}
-  for _, codepoint in ipairs(vim.fn.str2list(content)) do
-    local b1 = codepoint % 256
-    local b2 = math.floor(codepoint / 256) % 256
-    local b3 = math.floor(codepoint / 65536) % 256
-    local b4 = math.floor(codepoint / 16777216) % 256
-    bytes[#bytes + 1] = big_endian and string.char(b4, b3, b2, b1) or string.char(b1, b2, b3, b4)
+  for _, codepoint in ipairs(vim.fn.str2list(opts.content)) do
+    local byte_1 = codepoint % BYTE_SIZE
+    local byte_2 = math.floor(codepoint / BYTE_SIZE) % BYTE_SIZE
+    local byte_3 = math.floor(codepoint / UTF32_BYTE_3_DIVISOR) % BYTE_SIZE
+    local byte_4 = math.floor(codepoint / UTF32_BYTE_4_DIVISOR) % BYTE_SIZE
+    bytes[#bytes + 1] = opts.big_endian and string.char(byte_4, byte_3, byte_2, byte_1)
+      or string.char(byte_1, byte_2, byte_3, byte_4)
   end
   return table.concat(bytes)
 end
@@ -162,18 +173,25 @@ local function encode_content(opts)
     return table.concat(bytes)
   end
   if encoding == "utf-16le" or encoding == "ucs-2le" then
-    return encode_utf16(opts.content, false)
+    return encode_utf16({ content = opts.content, big_endian = false })
   end
-  if encoding == "utf-16be" or encoding == "ucs-2be" then
-    return encode_utf16(opts.content, true)
+  if encoding == "utf-16be" or encoding == "ucs-2be" or encoding == "utf-16" or encoding == "ucs-2" then
+    return encode_utf16({ content = opts.content, big_endian = true })
   end
   if encoding == "utf-32le" or encoding == "ucs-4le" then
-    return encode_utf32(opts.content, false)
+    return encode_utf32({ content = opts.content, big_endian = false })
   end
-  if encoding == "utf-32be" or encoding == "ucs-4be" then
-    return encode_utf32(opts.content, true)
+  if encoding == "utf-32be" or encoding == "ucs-4be" or encoding == "utf-32" or encoding == "ucs-4" then
+    return encode_utf32({ content = opts.content, big_endian = true })
   end
-  return nil
+  local ok, converted = pcall(vim.fn.iconv, opts.content, "utf-8", encoding)
+  if not ok then
+    return nil
+  end
+  if converted == "" and opts.content ~= "" then
+    return nil
+  end
+  return converted
 end
 
 ---@param encoding string
@@ -193,7 +211,7 @@ end
 ---@return boolean
 local function has_same_content(opts)
   local bufnr = opts.bufnr
-  local eol = ({ unix = "\n", dos = "\r\n", mac = "\r" })[vim.bo[bufnr].fileformat] or "\n"
+  local eol = ({ unix = "\n", dos = "\r\n", mac = "\r" })[vim.bo[bufnr].fileformat]
   local content = table.concat(api.nvim_buf_get_lines(bufnr, 0, -1, false), eol)
   if vim.bo[bufnr].endofline then
     content = content .. eol
@@ -201,10 +219,14 @@ local function has_same_content(opts)
   local encoding = vim.bo[bufnr].fileencoding:lower()
   if encoding == "" then
     encoding = "utf-8"
-  elseif encoding == "utf-16" or encoding == "ucs-2" then
-    encoding = opts.on_disk:sub(1, 2) == "\254\255" and "utf-16be" or "utf-16le"
-  elseif encoding == "utf-32" or encoding == "ucs-4" then
-    encoding = opts.on_disk:sub(1, 4) == "\0\0\254\255" and "utf-32be" or "utf-32le"
+  elseif encoding == "utf-16" or encoding == "ucs-2" or encoding == "ucs-2be" then
+    encoding = "utf-16be"
+  elseif encoding == "ucs-2le" then
+    encoding = "utf-16le"
+  elseif encoding == "utf-32" or encoding == "ucs-4" or encoding == "ucs-4be" then
+    encoding = "utf-32be"
+  elseif encoding == "ucs-4le" then
+    encoding = "utf-32le"
   end
   local ok, encoded = pcall(encode_content, { content = content, encoding = encoding })
   if not ok or not encoded then
