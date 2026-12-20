@@ -420,10 +420,16 @@ end
 
 -- Stubbed, as closing a real round would snapshot this repository
 local STUB_COMMENTS = [[
-  require("codecompanion.interactions.code_review").consume = function()
+  local code_review = require("codecompanion.interactions.code_review")
+  code_review.pending = function()
     return {
       { comment = "Why 100?", code = "local a = 100", filetype = "lua", path = "a.lua", start_line = 1, end_line = 1 },
     }
+  end
+  consumed = false
+  code_review.consume = function()
+    consumed = true
+    return code_review.pending()
   end
 ]]
 
@@ -436,6 +442,29 @@ T["CLI"]["expands #codereview into a file holding the code review comments"] = f
   local path = line:match("^action @(%S+_comments%.md) done$")
   h.expect_truthy(path)
   h.expect_contains("Why 100?", child.lua_get("table.concat(vim.fn.readfile(...), '\\n')", { path }))
+end
+
+T["CLI"]["DOES NOT close the review when the comments file CANNOT be written"] = function()
+  local line = type_into_cli({
+    keys = "action #codereview done",
+    setup = STUB_COMMENTS .. [[
+      files = require("codecompanion.utils.files")
+      write_to_path = files.write_to_path
+      files.write_to_path = function()
+        error("disk full")
+      end
+      log = require("codecompanion.utils.log")
+      log_error = log.error
+      log.error = function() end
+    ]],
+  })
+  child.lua([[
+    files.write_to_path = write_to_path
+    log.error = log_error
+  ]])
+
+  h.eq("action #codereview done", line)
+  h.is_false(child.lua_get("consumed"))
 end
 
 return T

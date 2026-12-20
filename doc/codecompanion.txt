@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 19
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 20
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*

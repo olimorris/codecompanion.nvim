@@ -109,7 +109,7 @@ T["Review"]["comment stores a visual selection"] = function()
   h.eq(2, pending[1].end_line)
 end
 
-T["Review"]["a selection on a line that ALREADY has a comment adds another"] = function()
+T["Review"]["adds another comment for a selection on a commented line"] = function()
   child.lua([[
     vim.cmd("edit! notes")
     local buf = vim.api.nvim_get_current_buf()
@@ -129,6 +129,7 @@ T["Review"]["a selection on a line that ALREADY has a comment adds another"] = f
   local pending = child.lua_get("review.pending()")
   h.eq(2, #pending)
   h.eq("quick", pending[1].code)
+  h.eq({ 5, 9 }, { pending[1].start_col, pending[1].end_col })
   h.eq("lazy", pending[2].code)
 end
 

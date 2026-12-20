@@ -33,12 +33,18 @@ local function get_context(args)
     lines = api.nvim_buf_get_lines(bufnr, buffer_context.start_line - 1, buffer_context.start_line, false)
   end
 
+  local code = table.concat(lines, "\n")
+  local whole_lines = api.nvim_buf_get_lines(bufnr, buffer_context.start_line - 1, buffer_context.end_line, false)
+  local is_part_of_line = code ~= table.concat(whole_lines, "\n")
+
   return {
-    code = table.concat(lines, "\n"),
+    code = code,
     filetype = buffer_context.filetype,
     path = vim.fs.relpath(get_storage_root(), buffer_context.path) or buffer_context.path,
     start_line = buffer_context.start_line,
     end_line = buffer_context.end_line,
+    start_col = is_part_of_line and buffer_context.start_col or nil,
+    end_col = is_part_of_line and buffer_context.end_col or nil,
   }
 end
 

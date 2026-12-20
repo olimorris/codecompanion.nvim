@@ -91,43 +91,33 @@ local function comments_in(opts)
   return found
 end
 
----Convert a byte offset into lines joined by newlines to a 0-indexed row and column
----@param opts { lines: string[], first_row: number, offset: number }
----@return { row: number, col: number }
-local function to_position(opts)
-  local remaining = opts.offset
-  for index, line in ipairs(opts.lines) do
-    if remaining <= #line then
-      return { row = opts.first_row + index - 1, col = remaining }
-    end
-    remaining = remaining - #line - 1
-  end
-  return { row = opts.first_row + #opts.lines - 1, col = #opts.lines[#opts.lines] }
-end
-
 ---The words a comment covers when it was left on part of a line, or nil for whole lines
----@param opts { bufnr: number, comment: CodeCompanion.CodeReview.Comment }
+---@param opts { bufnr: number, row: number, comment: CodeCompanion.CodeReview.Comment }
 ---@return { start_row: number, start_col: number, end_row: number, end_col: number }|nil
 local function find_span(opts)
   local comment = opts.comment
-  local lines = api.nvim_buf_get_lines(opts.bufnr, comment.start_line - 1, comment.end_line, false)
-  local text = table.concat(lines, "\n")
-  if comment.code == "" or text == comment.code then
+  if not comment.start_col then
     return nil
   end
 
-  local start = text:find(comment.code, 1, true)
-  if not start then
+  -- Columns are stored 1-indexed and inclusive, as `getpos()` gives them
+  local span = {
+    start_row = opts.row,
+    start_col = comment.start_col - 1,
+    end_row = opts.row + comment.end_line - comment.start_line,
+    end_col = comment.end_col,
+  }
+
+  -- Edits since the comment can move the words, or shorten the line past its columns
+  local ok, text =
+    pcall(api.nvim_buf_get_text, opts.bufnr, span.start_row, span.start_col, span.end_row, span.end_col, {})
+  if not ok or table.concat(text, "\n") ~= comment.code then
     return nil
   end
-
-  local first_row = comment.start_line - 1
-  local from = to_position({ lines = lines, first_row = first_row, offset = start - 1 })
-  local to = to_position({ lines = lines, first_row = first_row, offset = start - 1 + #comment.code })
-  return { start_row = from.row, start_col = from.col, end_row = to.row, end_col = to.col }
+  return span
 end
 
----@param opts { bufnr: number, row: number, comment: string, index: number, span?: table }
+---@param opts { bufnr: number, row: number, comment: CodeCompanion.CodeReview.Comment, index: number }
 ---@return nil
 function M.place_comment(opts)
   if not display().enabled then
@@ -135,7 +125,7 @@ function M.place_comment(opts)
   end
 
   local virt_lines = {}
-  for _, line in ipairs(vim.split(opts.comment, "\n", { plain = true })) do
+  for _, line in ipairs(vim.split(opts.comment.comment, "\n", { plain = true })) do
     table.insert(virt_lines, { { display().icon .. line, CONSTANTS.HL_GROUP } })
   end
 
@@ -146,11 +136,12 @@ function M.place_comment(opts)
     virt_lines_overflow = display().overflow,
   })
 
+  local span = find_span({ bufnr = opts.bufnr, row = opts.row, comment = opts.comment })
   local span_id
-  if opts.span then
-    span_id = api.nvim_buf_set_extmark(opts.bufnr, CONSTANTS.NAMESPACE, opts.span.start_row, opts.span.start_col, {
-      end_row = opts.span.end_row,
-      end_col = opts.span.end_col,
+  if span then
+    span_id = api.nvim_buf_set_extmark(opts.bufnr, CONSTANTS.NAMESPACE, span.start_row, span.start_col, {
+      end_row = span.end_row,
+      end_col = span.end_col,
       hl_group = CONSTANTS.HL_GROUP_COMMENTED_TEXT,
     })
   end
@@ -174,10 +165,9 @@ local function draw(opts)
   for _, entry in ipairs(comments_in(opts)) do
     M.place_comment({
       bufnr = bufnr,
-      comment = entry.comment.comment,
+      comment = entry.comment,
       index = entry.index,
       row = math.min(entry.comment.start_line, last_line) - 1,
-      span = find_span({ bufnr = bufnr, comment = entry.comment }),
     })
   end
 end
@@ -248,7 +238,7 @@ local function is_inside_span(opts)
   return is_after_start and is_before_end
 end
 
----The pending comment on a line, preferring the one whose words hold the column, tracked as the line moves
+---The comment whose words hold the cursor, or else the first on the line, tracked as the line moves
 ---@param opts { bufnr: number, line: number, col?: number }
 ---@return { comment: CodeCompanion.CodeReview.Comment, index: number }|nil
 function M.comment_at(opts)
@@ -260,13 +250,15 @@ function M.comment_at(opts)
   local review = pending_comments()
   local first
   for id, anchor in pairs(placed) do
-    local position = api.nvim_buf_get_extmark_by_id(opts.bufnr, CONSTANTS.NAMESPACE, id, {})
-    if position[1] and position[1] + 1 == opts.line and review.comments[anchor.index] then
-      local found = { comment = review.comments[anchor.index], index = anchor.index }
+    local comment = review.comments[anchor.index]
+    if comment then
+      local found = { comment = comment, index = anchor.index }
       if is_inside_span({ bufnr = opts.bufnr, span_id = anchor.span_id, line = opts.line, col = opts.col }) then
         return found
       end
-      if not first or found.index < first.index then
+
+      local position = api.nvim_buf_get_extmark_by_id(opts.bufnr, CONSTANTS.NAMESPACE, id, {})
+      if position[1] and position[1] + 1 == opts.line and (not first or found.index < first.index) then
         first = found
       end
     end

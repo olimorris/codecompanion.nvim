@@ -189,7 +189,7 @@ local function show_comments()
   for index, comment in ipairs(require("codecompanion.interactions.code_review").pending()) do
     local row = comment.path == review.active_path and pane_row_for(comment.start_line) or nil
     if row then
-      ui.place_comment({ bufnr = review.pane.bufnr, row = row - 1, comment = comment.comment, index = index })
+      ui.place_comment({ bufnr = review.pane.bufnr, row = row - 1, comment = comment, index = index })
     end
   end
 end
@@ -607,7 +607,8 @@ local function comment_on_line()
   local code_review = require("codecompanion.interactions.code_review")
 
   if api.nvim_get_current_win() == review.pane.winnr then
-    local existing = ui.comment_at({ bufnr = review.pane.bufnr, line = api.nvim_win_get_cursor(review.pane.winnr)[1] })
+    local cursor = api.nvim_win_get_cursor(review.pane.winnr)
+    local existing = ui.comment_at({ bufnr = review.pane.bufnr, line = cursor[1], col = cursor[2] })
     if existing then
       return code_review.edit_comment(existing, { on_done = show_comments })
     end

@@ -98,8 +98,8 @@ end
 
 T["UI"]["highlights the words a comment covers on PART of a line"] = function()
   child.lua([[
-    store.add_comment(repo, { comment = "Rename", code = "a = 1", path = "a.txt", start_line = 1, end_line = 1 })
-    store.add_comment(repo, { comment = "Across", code = "2\nlocal c", path = "a.txt", start_line = 2, end_line = 3 })
+    store.add_comment(repo, { comment = "Rename", code = "a = 1", path = "a.txt", start_line = 1, end_line = 1, start_col = 7, end_col = 11 })
+    store.add_comment(repo, { comment = "Across", code = "2\nlocal c", path = "a.txt", start_line = 2, end_line = 3, start_col = 11, end_col = 7 })
     bufnr = open("a.txt")
     ui.render(bufnr)
   ]])
@@ -117,16 +117,27 @@ T["UI"]["DOES NOT highlight a comment on a WHOLE line"] = function()
   h.eq({}, child.lua_get("highlighted(bufnr)"))
 end
 
-T["UI"]["finds the comment whose words are under the cursor"] = function()
+T["UI"]["finds the comment whose words are under the cursor, even when the words repeat"] = function()
   child.lua([[
-    store.add_comment(repo, { comment = "First", code = "local", path = "a.txt", start_line = 1, end_line = 1 })
-    store.add_comment(repo, { comment = "Second", code = "= 1", path = "a.txt", start_line = 1, end_line = 1 })
+    vim.fn.writefile({ "foo + foo" }, vim.fs.joinpath(repo, "a.txt"))
+    store.add_comment(repo, { comment = "First", code = "foo", path = "a.txt", start_line = 1, end_line = 1, start_col = 1, end_col = 3 })
+    store.add_comment(repo, { comment = "Second", code = "foo", path = "a.txt", start_line = 1, end_line = 1, start_col = 7, end_col = 9 })
     bufnr = open("a.txt")
     ui.render(bufnr)
   ]])
 
-  h.eq("Second", child.lua_get("ui.comment_at({ bufnr = bufnr, line = 1, col = 9 }).comment.comment"))
-  h.eq("First", child.lua_get("ui.comment_at({ bufnr = bufnr, line = 1, col = 6 }).comment.comment"))
+  h.eq("Second", child.lua_get("ui.comment_at({ bufnr = bufnr, line = 1, col = 7 }).comment.comment"))
+  h.eq("First", child.lua_get("ui.comment_at({ bufnr = bufnr, line = 1, col = 1 }).comment.comment"))
+end
+
+T["UI"]["finds a comment from words on a LATER line of its selection"] = function()
+  child.lua([[
+    store.add_comment(repo, { comment = "Across", code = "2\nlocal c", path = "a.txt", start_line = 2, end_line = 3, start_col = 11, end_col = 7 })
+    bufnr = open("a.txt")
+    ui.render(bufnr)
+  ]])
+
+  h.eq("Across", child.lua_get("ui.comment_at({ bufnr = bufnr, line = 3, col = 2 }).comment.comment"))
 end
 
 return T

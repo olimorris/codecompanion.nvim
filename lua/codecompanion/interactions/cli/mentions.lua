@@ -55,8 +55,18 @@ end
 
 ---@return string|nil
 local function share_comments()
-  local rendered = CodeReview.new({}):cli_render()
-  return rendered and mention_temp_file({ name = "comments", content = rendered.block })
+  local code_review = require("codecompanion.interactions.code_review")
+  local pending = code_review.pending()
+  if #pending == 0 then
+    utils.notify("No code review comments found", vim.log.levels.WARN)
+    return nil
+  end
+
+  -- Write the file first, as consuming the comments closes the round and can't be undone
+  local mentioned = mention_temp_file({ name = "comments", content = CodeReview.format_comments(pending) })
+  if mentioned and code_review.consume() then
+    return mentioned
+  end
 end
 
 ---Each mention renders part of the editor as text for the agent's prompt
