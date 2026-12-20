@@ -112,13 +112,13 @@ Comments can be left from **anywhere** in Neovim. Put your cursor on a line, or 
 :CodeCompanionCodeReview Comment
 ```
 
-In the review window, `gc` does the same. Submit with the same keymaps as the chat buffer, and the comment shows as virtual text wherever the file is open. Comments are stored against the file, the lines and the code on them. A comment doesn't settle a hunk, so you can accept a change and still comment on it.
+In the review window, `gc` does the same. Submit with the same keymaps as the chat buffer, and the comment shows as virtual text wherever the file is open. Comments are stored against the file, the lines and the code on them. A comment on a few words, such as part of a long markdown paragraph, underlines those words. A comment doesn't settle a hunk, so you can accept a change and still comment on it.
 
 In the next review, a row you commented on ends in `↳` and the review pane shows what you asked above the change.
 
 ### Editing and Deleting
 
-Use `gc` or `:CodeCompanionCodeReview Comment` on the same line to edit a comment. **Submitting it empty deletes it**. `gC` opens every pending comment in one file.
+Use `gc` or `:CodeCompanionCodeReview Comment` on the same line to edit a comment. On a line with several comments, put your cursor on the underlined words of the one you want. A visual selection always adds a new comment. **Submitting it empty deletes it**. `gC` opens every pending comment in one file.
 
 ### Sending
 
@@ -146,7 +146,7 @@ Please action my code review: /path/to/review.md
 > [!TIP]
 > The `review.md` path never changes for a repository, so you can reference it in a `CLAUDE.md` or `AGENTS.md` file
 
-If the agent runs in CodeCompanion's [CLI interaction](/usage/cli), use `#{code_review}` in the prompt instead.
+If the agent runs in CodeCompanion's [CLI interaction](/usage/cli), use `#{code_review}` in the prompt, or type `#codereview` into its terminal, instead.
 
 ## Bringing Your Own Diff
 

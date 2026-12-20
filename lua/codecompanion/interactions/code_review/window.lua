@@ -607,7 +607,7 @@ local function comment_on_line()
   local code_review = require("codecompanion.interactions.code_review")
 
   if api.nvim_get_current_win() == review.pane.winnr then
-    local existing = ui.comment_at(review.pane.bufnr, api.nvim_win_get_cursor(review.pane.winnr)[1])
+    local existing = ui.comment_at({ bufnr = review.pane.bufnr, line = api.nvim_win_get_cursor(review.pane.winnr)[1] })
     if existing then
       return code_review.edit_comment(existing, { on_done = show_comments })
     end

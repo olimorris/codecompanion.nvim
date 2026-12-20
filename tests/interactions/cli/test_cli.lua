@@ -418,4 +418,24 @@ T["CLI"]["expands #quickfix into a file holding the list"] = function()
   h.expect_contains("Expected 2, got 3", child.lua_get("table.concat(vim.fn.readfile(...), '\\n')", { path }))
 end
 
+-- Stubbed, as closing a real round would snapshot this repository
+local STUB_COMMENTS = [[
+  require("codecompanion.interactions.code_review").consume = function()
+    return {
+      { comment = "Why 100?", code = "local a = 100", filetype = "lua", path = "a.lua", start_line = 1, end_line = 1 },
+    }
+  end
+]]
+
+T["CLI"]["expands #codereview into a file holding the code review comments"] = function()
+  local line = type_into_cli({
+    keys = "action #codereview done",
+    setup = STUB_COMMENTS,
+  })
+
+  local path = line:match("^action @(%S+_comments%.md) done$")
+  h.expect_truthy(path)
+  h.expect_contains("Why 100?", child.lua_get("table.concat(vim.fn.readfile(...), '\\n')", { path }))
+end
+
 return T

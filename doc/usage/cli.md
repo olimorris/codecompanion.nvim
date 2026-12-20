@@ -59,6 +59,7 @@ Type editor context into the agent's prompt as you would in the chat buffer. `#b
 | --- | --- |
 | `#buffer` | The last file you were in |
 | `#buffers` | Every open file |
+| `#codereview` | A temporary file holding your pending [code review](/usage/code-review) comments. `#comments` does the same |
 | `#diagnostics` | A temporary file holding the diagnostics of the last file you were in |
 | `#line` | The last file you were in, with the line your cursor is on |
 | `#quickfix` | A temporary file holding the quickfix list, such as failing tests |

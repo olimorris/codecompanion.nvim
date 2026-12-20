@@ -124,14 +124,20 @@ function M.comment(args)
     return log:warn("Sending of code has been disabled")
   end
 
+  args = args or {}
   local bufnr = api.nvim_get_current_buf()
 
-  local existing = ui.comment_at(bufnr, api.nvim_win_get_cursor(0)[1])
-  if existing then
-    return M.edit_comment(existing)
+  -- A selection always adds a comment, so several can sit on one long line such as a markdown paragraph
+  local is_selection = (args.range and args.range > 0) or vim.fn.mode():match("^[vV\22]") ~= nil
+  if not is_selection then
+    local cursor = api.nvim_win_get_cursor(0)
+    local existing = ui.comment_at({ bufnr = bufnr, line = cursor[1], col = cursor[2] })
+    if existing then
+      return M.edit_comment(existing)
+    end
   end
 
-  M.add_comment(get_context(vim.tbl_extend("force", args or {}, { bufnr = bufnr })))
+  M.add_comment(get_context(vim.tbl_extend("force", args, { bufnr = bufnr })))
 end
 
 ---Return all pending review comments
