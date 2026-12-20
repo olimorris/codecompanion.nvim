@@ -418,12 +418,12 @@ local function is_valid_utf32(opts)
   end
   local byte_index = 1
   while byte_index <= #opts.text do
-    local b1, b2, b3, b4 = string.byte(opts.text, byte_index, byte_index + 3)
+    local byte_1, byte_2, byte_3, byte_4 = string.byte(opts.text, byte_index, byte_index + 3)
     local codepoint
     if opts.big_endian then
-      codepoint = (b1 * BYTE_SIZE + b2) * UTF32_BYTE_3_DIVISOR + b3 * BYTE_SIZE + b4
+      codepoint = (byte_1 * BYTE_SIZE + byte_2) * UTF32_BYTE_3_DIVISOR + byte_3 * BYTE_SIZE + byte_4
     else
-      codepoint = (b4 * BYTE_SIZE + b3) * UTF32_BYTE_3_DIVISOR + b2 * BYTE_SIZE + b1
+      codepoint = (byte_4 * BYTE_SIZE + byte_3) * UTF32_BYTE_3_DIVISOR + byte_2 * BYTE_SIZE + byte_1
     end
     local is_surrogate = codepoint >= UTF16_HIGH_SURROGATE
       and codepoint < UTF16_LOW_SURROGATE + UTF16_SURROGATE_UNITS
@@ -443,19 +443,66 @@ local function is_valid_wide_encoding(opts)
   if encoding:match("^utf%-16") or encoding:match("^ucs%-2") then
     return is_valid_utf16({ text = opts.text, big_endian = big_endian })
   end
-  if encoding:match("^utf%-32") or encoding:match("^ucs%-4") then
-    return is_valid_utf32({ text = opts.text, big_endian = big_endian })
-  end
-  return false
+  return is_valid_utf32({ text = opts.text, big_endian = big_endian })
 end
 
 ---@param text string
 ---@return boolean
-local function has_bom(text)
-  return text:sub(1, 3) == "\239\187\191"
-    or text:sub(1, 2) == "\254\255"
-    or text:sub(1, 2) == "\255\254"
-    or text:sub(1, 4) == "\000\000\254\255"
+local function is_ascii_only(text)
+  for byte_index = 1, #text do
+    if string.byte(text, byte_index) > 0x7F then
+      return false
+    end
+  end
+  return true
+end
+
+---@param opts { encoding: string, text: string }
+---@return boolean
+local function should_keep_encoding(opts)
+  local encoding = opts.encoding
+  local is_wide_encoding = encoding:match("^utf%-16")
+    or encoding:match("^utf%-32")
+    or encoding:match("^ucs%-2")
+    or encoding:match("^ucs%-4")
+  if is_wide_encoding then
+    return is_valid_wide_encoding({ encoding = encoding, text = opts.text })
+  end
+  local valid_utf8 = is_valid_utf8(opts.text)
+  if encoding == "utf-8" then
+    return valid_utf8
+  end
+  return not valid_utf8 or is_ascii_only(opts.text)
+end
+
+---@param text string
+---@return string|nil
+local function get_bom_encoding(text)
+  if text:sub(1, 4) == "\000\000\254\255" then
+    return "utf-32be"
+  end
+  if text:sub(1, 4) == "\255\254\0\0" then
+    return "utf-32le"
+  end
+  if text:sub(1, 3) == "\239\187\191" then
+    return "utf-8"
+  end
+  if text:sub(1, 2) == "\254\255" then
+    return "utf-16be"
+  end
+  if text:sub(1, 2) == "\255\254" then
+    return "utf-16le"
+  end
+  return nil
+end
+
+---@param text string
+---@return boolean
+local function has_only_crlf_line_endings(text)
+  if not text:find("\r\n", 1, true) then
+    return false
+  end
+  return not text:gsub("\r\n", ""):find("[\r\n]")
 end
 
 ---Reload a buffer with no unsaved changes when its file changed on disk
@@ -482,21 +529,17 @@ local function reload_stale_buffer(bufnr)
 
   local encoding = vim.bo[bufnr].fileencoding
   local lower_encoding = encoding:lower()
-  local is_wide_encoding = lower_encoding:match("^utf%-16") ~= nil
-    or lower_encoding:match("^utf%-32") ~= nil
-    or lower_encoding:match("^ucs%-2") ~= nil
-    or lower_encoding:match("^ucs%-4") ~= nil
-  local valid_utf8 = is_valid_utf8(on_disk)
-  local should_keep_encoding = (is_wide_encoding and is_valid_wide_encoding({ encoding = lower_encoding, text = on_disk }))
-    or (not is_wide_encoding and (lower_encoding == "utf-8") == valid_utf8)
+  local bom_encoding = get_bom_encoding(on_disk)
   local reload_command = "silent edit!"
-  if encoding ~= "" and not has_bom(on_disk) and should_keep_encoding then
+  if bom_encoding then
+    reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(bom_encoding)
+  elseif encoding ~= "" and should_keep_encoding({ encoding = lower_encoding, text = on_disk }) then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
   if vim.bo[bufnr].fileformat == "mac" and on_disk:find("\r", 1, true) and not on_disk:find("\n", 1, true) then
     reload_command = reload_command .. " ++ff=mac"
   end
-  if vim.bo[bufnr].fileformat == "dos" and on_disk:find("\r\n", 1, true) then
+  if vim.bo[bufnr].fileformat == "dos" and has_only_crlf_line_endings(on_disk) then
     reload_command = reload_command .. " ++ff=dos"
   end
 

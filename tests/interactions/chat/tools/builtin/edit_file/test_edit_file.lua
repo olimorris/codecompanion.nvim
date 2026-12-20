@@ -214,6 +214,44 @@ T["Edit File"]["keeps a UTF-16LE encoding when reloading a BOM-less changed file
   h.eq("utf-16le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
 end
 
+T["Edit File"]["keeps a selected legacy encoding when reloading an ASCII-only change"] = function()
+  local output = child.lua([[
+    _G.write_raw("local x = 1\n")
+    vim.cmd("edit ++enc=cp1252 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = 1\nlocal y = 2\n")
+    return _G.run_edit({ old_string = "local y = 2", new_string = "local y = 'é'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = 1\nlocal y = '\233'\n", child.lua_get("_G.read_raw()"))
+  h.eq("cp1252", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["reloads a BOM-marked UTF-8 file explicitly when fileencodings is latin1"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "latin1"
+    _G.write_raw("\239\187\191local x = 1\n")
+    vim.cmd("edit ++enc=utf-8 " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("\239\187\191local x = 1\nlocal y = 2\n")
+    return _G.run_edit({ old_string = "local y = 2", new_string = "local y = 'é'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("\239\187\191local x = 1\nlocal y = '\195\169'\n", child.lua_get("_G.read_raw()"))
+  h.eq("utf-8", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["does not force DOS format when a changed file has mixed line endings"] = function()
+  local output = child.lua([[
+    vim.o.fileformats = "unix"
+    _G.write_raw("local x = 1\r\nlocal y = 2\r\n")
+    vim.cmd("edit ++ff=dos " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = 1\r\nlocal y = 2\nlocal z = 3\n")
+    return _G.run_edit({ old_string = "local z = 3", new_string = "local z = 30" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = 1\r\nlocal y = 2\nlocal z = 30\n", child.lua_get("_G.read_raw()"))
+  h.eq("unix", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileformat"))
+end
+
 T["Edit File"]["falls back from UTF-16LE when the changed bytes are invalid for it"] = function()
   local output = child.lua([[
     vim.o.fileencodings = "ucs-bom,utf-8,latin1"
