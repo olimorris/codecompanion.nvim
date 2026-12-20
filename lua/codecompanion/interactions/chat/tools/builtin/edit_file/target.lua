@@ -246,7 +246,6 @@ local function has_same_content(opts)
   return opts.on_disk == encoded
 end
 
--- Byte boundaries for UTF-8 validation.
 local UTF8_ONE_BYTE_MAX = 0x7F
 local UTF8_TWO_BYTE_MIN = 0xC2 -- C0/C1 would encode overlong values
 local UTF8_TWO_BYTE_MAX = 0xDF
@@ -261,64 +260,110 @@ local UTF8_SURROGATE_SECOND_MIN = 0xA0 -- ED A0..BF are surrogates
 local UTF8_OVERLONG_FOUR_BYTE_SECOND_MAX = 0x90 -- F0 80..8F are overlong
 local UTF8_MAX_CODE_POINT_SECOND_MAX = 0x8F -- F4 90..BF exceed U+10FFFF
 
+---@param opts { text: string, byte_index: number, offset: number }
+---@return number|nil
+local function get_continuation_byte(opts)
+  local index = opts.byte_index + opts.offset
+  if index > #opts.text then
+    return nil
+  end
+  return string.byte(opts.text, index)
+end
+
+---@param byte number|nil
+---@return boolean
+local function is_utf8_continuation(byte)
+  return byte ~= nil and byte >= UTF8_CONTINUATION_MIN and byte <= UTF8_CONTINUATION_MAX
+end
+
+---@param leading_byte number
+---@return number|nil
+local function get_utf8_sequence_length(leading_byte)
+  if leading_byte <= UTF8_ONE_BYTE_MAX then
+    return 1
+  end
+  if leading_byte >= UTF8_TWO_BYTE_MIN and leading_byte <= UTF8_TWO_BYTE_MAX then
+    return 2
+  end
+  if leading_byte >= UTF8_THREE_BYTE_MIN and leading_byte <= UTF8_THREE_BYTE_MAX then
+    return 3
+  end
+  if leading_byte >= UTF8_FOUR_BYTE_MIN and leading_byte <= UTF8_FOUR_BYTE_MAX then
+    return 4
+  end
+  return nil
+end
+
+---@param opts { text: string, byte_index: number, leading_byte: number }
+---@return boolean
+local function is_valid_three_byte_utf8(opts)
+  local second_byte = get_continuation_byte({ text = opts.text, byte_index = opts.byte_index, offset = 1 })
+  local third_byte = get_continuation_byte({ text = opts.text, byte_index = opts.byte_index, offset = 2 })
+  if not is_utf8_continuation(second_byte) or not is_utf8_continuation(third_byte) then
+    return false
+  end
+  if opts.leading_byte == UTF8_THREE_BYTE_MIN and second_byte < UTF8_OVERLONG_THREE_BYTE_SECOND_MAX then
+    return false
+  end
+  if opts.leading_byte == UTF8_THREE_BYTE_MAX - 2 and second_byte >= UTF8_SURROGATE_SECOND_MIN then
+    return false
+  end
+  return true
+end
+
+---@param opts { text: string, byte_index: number, leading_byte: number }
+---@return boolean
+local function is_valid_four_byte_utf8(opts)
+  local second_byte = get_continuation_byte({ text = opts.text, byte_index = opts.byte_index, offset = 1 })
+  local third_byte = get_continuation_byte({ text = opts.text, byte_index = opts.byte_index, offset = 2 })
+  local fourth_byte = get_continuation_byte({ text = opts.text, byte_index = opts.byte_index, offset = 3 })
+  if
+    not is_utf8_continuation(second_byte)
+    or not is_utf8_continuation(third_byte)
+    or not is_utf8_continuation(fourth_byte)
+  then
+    return false
+  end
+  if opts.leading_byte == UTF8_FOUR_BYTE_MIN and second_byte < UTF8_OVERLONG_FOUR_BYTE_SECOND_MAX then
+    return false
+  end
+  if opts.leading_byte == UTF8_FOUR_BYTE_MAX and second_byte > UTF8_MAX_CODE_POINT_SECOND_MAX then
+    return false
+  end
+  return true
+end
+
 ---@param text string
 ---@return boolean
 local function is_valid_utf8(text)
   local byte_index = 1
-  local byte_count = #text
-  local function continuation_byte(offset)
-    if byte_index + offset > byte_count then
-      return nil
-    end
-    return string.byte(text, byte_index + offset)
-  end
-  local function is_continuation(byte)
-    return byte ~= nil and byte >= UTF8_CONTINUATION_MIN and byte <= UTF8_CONTINUATION_MAX
-  end
-  while byte_index <= byte_count do
+  while byte_index <= #text do
     local leading_byte = string.byte(text, byte_index)
-    if leading_byte <= UTF8_ONE_BYTE_MAX then
-      byte_index = byte_index + 1
-    elseif leading_byte >= UTF8_TWO_BYTE_MIN and leading_byte <= UTF8_TWO_BYTE_MAX then
-      local second_byte = continuation_byte(1)
-      if not is_continuation(second_byte) then
-        return false
-      end
-      byte_index = byte_index + 2
-    elseif leading_byte >= UTF8_THREE_BYTE_MIN and leading_byte <= UTF8_THREE_BYTE_MAX then
-      local second_byte = continuation_byte(1)
-      local third_byte = continuation_byte(2)
-      if not is_continuation(second_byte) or not is_continuation(third_byte) then
-        return false
-      end
-      if leading_byte == UTF8_THREE_BYTE_MIN and second_byte < UTF8_OVERLONG_THREE_BYTE_SECOND_MAX then
-        return false
-      end
-      if leading_byte == UTF8_THREE_BYTE_MAX - 2 and second_byte >= UTF8_SURROGATE_SECOND_MIN then
-        return false
-      end
-      byte_index = byte_index + 3
-    elseif leading_byte >= UTF8_FOUR_BYTE_MIN and leading_byte <= UTF8_FOUR_BYTE_MAX then
-      local second_byte = continuation_byte(1)
-      local third_byte = continuation_byte(2)
-      local fourth_byte = continuation_byte(3)
-      if
-        not is_continuation(second_byte)
-        or not is_continuation(third_byte)
-        or not is_continuation(fourth_byte)
-      then
-        return false
-      end
-      if leading_byte == UTF8_FOUR_BYTE_MIN and second_byte < UTF8_OVERLONG_FOUR_BYTE_SECOND_MAX then
-        return false
-      end
-      if leading_byte == UTF8_FOUR_BYTE_MAX and second_byte > UTF8_MAX_CODE_POINT_SECOND_MAX then
-        return false
-      end
-      byte_index = byte_index + 4
-    else
+    local sequence_length = get_utf8_sequence_length(leading_byte)
+    if not sequence_length then
       return false
     end
+    local sequence_is_valid = true
+    if sequence_length == 2 then
+      local second_byte = get_continuation_byte({ text = text, byte_index = byte_index, offset = 1 })
+      sequence_is_valid = is_utf8_continuation(second_byte)
+    elseif sequence_length == 3 then
+      sequence_is_valid = is_valid_three_byte_utf8({
+        text = text,
+        byte_index = byte_index,
+        leading_byte = leading_byte,
+      })
+    elseif sequence_length == 4 then
+      sequence_is_valid = is_valid_four_byte_utf8({
+        text = text,
+        byte_index = byte_index,
+        leading_byte = leading_byte,
+      })
+    end
+    if not sequence_is_valid then
+      return false
+    end
+    byte_index = byte_index + sequence_length
   end
   return true
 end
@@ -356,7 +401,10 @@ local function reload_stale_buffer(bufnr)
 
   local encoding = vim.bo[bufnr].fileencoding
   local lower_encoding = encoding:lower()
-  local is_wide_encoding = lower_encoding:match("^utf%-16") ~= nil or lower_encoding:match("^utf%-32") ~= nil
+  local is_wide_encoding = lower_encoding:match("^utf%-16") ~= nil
+    or lower_encoding:match("^utf%-32") ~= nil
+    or lower_encoding:match("^ucs%-2") ~= nil
+    or lower_encoding:match("^ucs%-4") ~= nil
   local reload_command = "silent edit!"
   if
     encoding ~= ""

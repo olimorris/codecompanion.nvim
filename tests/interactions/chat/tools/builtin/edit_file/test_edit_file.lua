@@ -201,6 +201,46 @@ T["Edit File"]["keeps a UTF-16LE encoding when reloading a BOM-less changed file
   h.eq("utf-16le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
 end
 
+T["Edit File"]["keeps a UCS-2LE encoding when reloading a BOM-less changed file"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    local function encode_ascii(text)
+      local bytes = {}
+      for index = 1, #text do
+        bytes[#bytes + 1] = text:sub(index, index) .. "\0"
+      end
+      return table.concat(bytes)
+    end
+    _G.write_raw(encode_ascii("local x = 1\n"))
+    vim.cmd("edit ++enc=ucs-2le " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw(encode_ascii("local x = 1\nlocal y = 2\n"))
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local y = 2", child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 1, 2, false)[1]"))
+  h.eq("ucs-2le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["keeps a UCS-4LE encoding when reloading a BOM-less changed file"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    local function encode_ascii(text)
+      local bytes = {}
+      for index = 1, #text do
+        bytes[#bytes + 1] = text:sub(index, index) .. "\0\0\0"
+      end
+      return table.concat(bytes)
+    end
+    _G.write_raw(encode_ascii("local x = 1\n"))
+    vim.cmd("edit ++enc=ucs-4le " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw(encode_ascii("local x = 1\nlocal y = 2\n"))
+    return _G.run_edit({ old_string = "local x = 1", new_string = "local x = 2" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local y = 2", child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(_G.TEST_FILE), 1, 2, false)[1]"))
+  h.eq("ucs-4le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
 T["Edit File"]["reloads a cp1252 buffer converted to BOM-marked UTF-8"] = function()
   local output = child.lua([[
     vim.o.fileencodings = "ucs-bom,utf-8,latin1"
