@@ -405,13 +405,12 @@ local function reload_stale_buffer(bufnr)
     or lower_encoding:match("^utf%-32") ~= nil
     or lower_encoding:match("^ucs%-2") ~= nil
     or lower_encoding:match("^ucs%-4") ~= nil
+  local valid_utf8 = is_valid_utf8(on_disk)
+  local should_keep_encoding = is_wide_encoding
+    or (lower_encoding == "utf-8" and valid_utf8)
+    or (lower_encoding ~= "utf-8" and not valid_utf8)
   local reload_command = "silent edit!"
-  if
-    encoding ~= ""
-    and not has_bom(on_disk)
-    and lower_encoding ~= "utf-8"
-    and (is_wide_encoding or not is_valid_utf8(on_disk))
-  then
+  if encoding ~= "" and not has_bom(on_disk) and should_keep_encoding then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
 
