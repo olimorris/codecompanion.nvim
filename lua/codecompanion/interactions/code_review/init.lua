@@ -33,12 +33,18 @@ local function get_context(args)
     lines = api.nvim_buf_get_lines(bufnr, buffer_context.start_line - 1, buffer_context.start_line, false)
   end
 
+  local code = table.concat(lines, "\n")
+  local whole_lines = api.nvim_buf_get_lines(bufnr, buffer_context.start_line - 1, buffer_context.end_line, false)
+  local is_part_of_line = code ~= table.concat(whole_lines, "\n")
+
   return {
-    code = table.concat(lines, "\n"),
+    code = code,
     filetype = buffer_context.filetype,
     path = vim.fs.relpath(get_storage_root(), buffer_context.path) or buffer_context.path,
     start_line = buffer_context.start_line,
     end_line = buffer_context.end_line,
+    start_col = is_part_of_line and buffer_context.start_col or nil,
+    end_col = is_part_of_line and buffer_context.end_col or nil,
   }
 end
 
@@ -124,14 +130,20 @@ function M.comment(args)
     return log:warn("Sending of code has been disabled")
   end
 
+  args = args or {}
   local bufnr = api.nvim_get_current_buf()
 
-  local existing = ui.comment_at(bufnr, api.nvim_win_get_cursor(0)[1])
-  if existing then
-    return M.edit_comment(existing)
+  -- A selection always adds a comment, so several can sit on one long line such as a markdown paragraph
+  local is_selection = (args.range and args.range > 0) or vim.fn.mode():match("^[vV\22]") ~= nil
+  if not is_selection then
+    local cursor = api.nvim_win_get_cursor(0)
+    local existing = ui.comment_at({ bufnr = bufnr, line = cursor[1], col = cursor[2] })
+    if existing then
+      return M.edit_comment(existing)
+    end
   end
 
-  M.add_comment(get_context(vim.tbl_extend("force", args or {}, { bufnr = bufnr })))
+  M.add_comment(get_context(vim.tbl_extend("force", args, { bufnr = bufnr })))
 end
 
 ---Return all pending review comments

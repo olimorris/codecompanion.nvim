@@ -13,6 +13,8 @@ local fmt = string.format
 ---@field path string
 ---@field start_line number
 ---@field end_line number
+---@field start_col? number
+---@field end_col? number
 
 local M = {}
 
@@ -84,18 +86,47 @@ local function append(opts)
   files.write_to_path(path, existing .. opts.value .. "\n")
 end
 
+---The comment's location as `path:line-line`, or `path:line:col-line:col` when it's on part of a line
+---@param comment CodeCompanion.CodeReview.Comment
+---@return string
+local function format_location(comment)
+  if comment.start_col then
+    return fmt("%s:%d:%d-%d:%d", comment.path, comment.start_line, comment.start_col, comment.end_line, comment.end_col)
+  end
+  return fmt("%s:%d-%d", comment.path, comment.start_line, comment.end_line)
+end
+
 ---Format a comment as a markdown section
 ---@param comment CodeCompanion.CodeReview.Comment
 ---@return string
 local function format(comment)
   return fmt(
-    "## %s:%d-%d\n\n%s\n\n%s",
-    comment.path,
-    comment.start_line,
-    comment.end_line,
+    "## %s\n\n%s\n\n%s",
+    format_location(comment),
     markdown.form_codeblock(comment.code, { ft = comment.filetype }),
     comment.comment
   )
+end
+
+---Read a section heading back into the comment it starts
+---@param line string
+---@return table|nil
+local function parse_heading(line)
+  local path, start_line, start_col, end_line, end_col = line:match("^## (.+):(%d+):(%d+)%-(%d+):(%d+)%s*$")
+  if path then
+    return {
+      path = path,
+      start_line = tonumber(start_line),
+      start_col = tonumber(start_col),
+      end_line = tonumber(end_line),
+      end_col = tonumber(end_col),
+    }
+  end
+
+  local whole_path, first_line, last_line = line:match("^## (.+):(%d+)%-(%d+)%s*$")
+  if whole_path then
+    return { path = whole_path, start_line = tonumber(first_line), end_line = tonumber(last_line) }
+  end
 end
 
 ---Close off a comment section being parsed, keeping it only if it has any text
@@ -123,10 +154,10 @@ local function parse(contents)
   local open_backticks
 
   for _, line in ipairs(vim.split(contents, "\n", { plain = true })) do
-    local path, start_line, end_line = line:match("^## (.+):(%d+)%-(%d+)%s*$")
-    if path and not open_backticks then
+    local heading = not open_backticks and parse_heading(line)
+    if heading then
       finish({ comment = comment, comments = comments, prose = prose or {} })
-      comment = { path = path, start_line = tonumber(start_line), end_line = tonumber(end_line) }
+      comment = heading
       prose, code = {}, nil
     elseif comment then
       local backticks, ft = line:match("^(````+)(%S*)%s*$")

@@ -69,7 +69,7 @@ If you run Claude Code through the [CLI interaction](/usage/cli), a prompt sent 
 
 This adds hooks to `~/.claude/settings.json` that tell Neovim when each turn starts and ends. They only do anything when Claude Code was started by CodeCompanion. See [Hooks](/configuration/cli#hooks) for more.
 
-Send your comments with `#{code_review}` in a CLI prompt, just as you would in the chat buffer.
+Send your comments with `#{code_review}` in a CLI prompt, just as you would in the chat buffer, or type `#codereview` straight into the agent's terminal.
 
 ### In a Separate Terminal
 

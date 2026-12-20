@@ -72,6 +72,7 @@ Every group links to a built-in group by default, so your colourscheme styles it
 | `CodeCompanionCodeReviewAdded` | Added lines |
 | `CodeCompanionCodeReviewRemoved` | Removed lines |
 | `CodeCompanionCodeReviewComment` | Comments |
+| `CodeCompanionCodeReviewCommentedText` | The words a comment covers, when it's on part of a line |
 | `CodeCompanionCodeReviewSent` | Comments from the last review, shown above the changes that answer them |
 
 **Other**

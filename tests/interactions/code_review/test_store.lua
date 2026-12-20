@@ -83,6 +83,24 @@ T["Store"]["adds and fetches a comment to and from the markdown file"] = functio
   h.eq(45, comments[1].end_line)
 end
 
+T["Store"]["round trips the columns of a comment on part of a line"] = function()
+  child.lua([[
+    store.add_comment(repo, {
+      comment = "Too vague",
+      code = "quick brown",
+      path = "notes.md",
+      start_line = 3,
+      end_line = 3,
+      start_col = 5,
+      end_col = 15,
+    })
+  ]])
+
+  local comment = child.lua_get("store.comments(repo)[1]")
+  h.eq({ 3, 5, 3, 15 }, { comment.start_line, comment.start_col, comment.end_line, comment.end_col })
+  h.eq("quick brown", comment.code)
+end
+
 T["Store"]["round trips code that contains its own code block"] = function()
   child.lua([[
     store.add_comment(repo, {

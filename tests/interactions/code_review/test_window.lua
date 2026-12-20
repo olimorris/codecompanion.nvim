@@ -197,6 +197,28 @@ T["Window"]["commenting on a deleted line anchors to the line above and quotes w
   h.eq("local gone = 2", child.lua_get("store.comments(repo)[1].code"))
 end
 
+T["Window"]["gc edits the comment whose words are under the cursor"] = function()
+  child.lua([[
+    write("a.lua", { "local x = 1" })
+    baseline.snapshot(repo)
+    write("a.lua", { "local x = foo + foo" })
+    store.add_comment(repo, { comment = "First", code = "foo", path = "a.lua", start_line = 1, end_line = 1, start_col = 11, end_col = 13 })
+    store.add_comment(repo, { comment = "Second", code = "foo", path = "a.lua", start_line = 1, end_line = 1, start_col = 17, end_col = 19 })
+
+    package.loaded["codecompanion.interactions.shared.input"].open = function(opts)
+      edited = opts.initial_content
+    end
+
+    window.open()
+    local pane = vim.fn.bufnr("Code Review Diff")
+    focus_pane_row(vim.fn.index(vim.api.nvim_buf_get_lines(pane, 0, -1, false), "local x = foo + foo") + 1)
+    vim.api.nvim_win_set_cursor(0, { vim.api.nvim_win_get_cursor(0)[1], 16 })
+  ]])
+  child.type_keys("gc")
+
+  h.eq("Second", child.lua_get("edited"))
+end
+
 T["Window"]["opening a round whose only changes are auto-accepted closes it"] = function()
   child.lua([[
     config.interactions.code_review.opts.auto_accept = { "*.lock" }

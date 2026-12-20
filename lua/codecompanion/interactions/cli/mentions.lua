@@ -1,3 +1,4 @@
+local CodeReview = require("codecompanion.interactions.shared.editor_context.code_review")
 local Diagnostics = require("codecompanion.interactions.shared.editor_context.diagnostics")
 local Quickfix = require("codecompanion.interactions.shared.editor_context.quickfix")
 local config = require("codecompanion.config")
@@ -52,6 +53,22 @@ local function from_code_buffer(render)
   end
 end
 
+---@return string|nil
+local function share_comments()
+  local code_review = require("codecompanion.interactions.code_review")
+  local pending = code_review.pending()
+  if #pending == 0 then
+    utils.notify("No code review comments found", vim.log.levels.WARN)
+    return nil
+  end
+
+  -- Write the file first, as consuming the comments closes the round and can't be undone
+  local mentioned = mention_temp_file({ name = "comments", content = CodeReview.format_comments(pending) })
+  if mentioned and code_review.consume() then
+    return mentioned
+  end
+end
+
 ---Each mention renders part of the editor as text for the agent's prompt
 ---@type table<string, fun(): string|nil>
 local MENTIONS = {
@@ -65,6 +82,8 @@ local MENTIONS = {
     end
     return table.concat(mentions, " ")
   end,
+  codereview = share_comments,
+  comments = share_comments,
   diagnostics = from_code_buffer(function(bufnr)
     if #vim.diagnostic.get(bufnr) == 0 then
       utils.notify(fmt("No diagnostics in %s", mention(bufnr)), vim.log.levels.WARN)

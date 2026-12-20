@@ -55,7 +55,7 @@ end
 ---Format all pending comments into a single message
 ---@param comments CodeCompanion.CodeReview.Comment[]
 ---@return string
-local function format_all(comments)
+function EditorContext.format_comments(comments)
   local blocks = {}
   for _, comment in ipairs(comments) do
     table.insert(blocks, format_comment(comment))
@@ -86,7 +86,7 @@ function EditorContext:chat_render()
 
   self.Chat:add_message({
     role = config.constants.USER_ROLE,
-    content = format_all(comments),
+    content = EditorContext.format_comments(comments),
   }, { _meta = { source = "editor_context", tag = tags.CODE_REVIEW }, visible = false })
 
   self.Chat:add_buf_message({
@@ -119,7 +119,7 @@ function EditorContext:cli_render()
 
   return {
     inline = "code review comments",
-    block = format_all(pending),
+    block = EditorContext.format_comments(pending),
   }
 end
 
