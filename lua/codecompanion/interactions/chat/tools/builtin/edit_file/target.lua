@@ -413,6 +413,9 @@ local function reload_stale_buffer(bufnr)
   if encoding ~= "" and not has_bom(on_disk) and should_keep_encoding then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
+  if vim.bo[bufnr].fileformat == "mac" and on_disk:find("\r", 1, true) and not on_disk:find("\n", 1, true) then
+    reload_command = reload_command .. " ++ff=mac"
+  end
 
   local reloaded, reload_err = pcall(api.nvim_buf_call, bufnr, function()
     vim.cmd(reload_command)

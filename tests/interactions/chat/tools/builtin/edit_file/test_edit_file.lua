@@ -342,6 +342,26 @@ T["Edit File"]["keeps CRLF line endings when the model sends LF"] = function()
   h.eq("local function greet()\r\n  return 'Hi, '\r\nend\r\n", child.lua_get("_G.read_raw()"))
 end
 
+T["Edit File"]["keeps a selected Mac file format when reloading a CR-only changed file"] = function()
+  local output = child.lua([[
+    vim.o.fileformats = "unix,dos"
+    _G.write_raw("local x = 1\rlocal y = 2\r")
+    vim.cmd("edit ++ff=mac " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = 1\rlocal y = 2\rlocal z = 3\r")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    return _G.run_edit({ old_string = "local y = 2\nlocal z = 3", new_string = "local y = 20\nlocal z = 30" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("local x = 1\rlocal y = 20\rlocal z = 30\r", child.lua_get("_G.read_raw()"))
+  h.eq("mac", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileformat"))
+end
+
 T["Edit File"]["DOES NOT change line endings OUTSIDE the edit in a mixed file"] = function()
   child.lua([[
     _G.write_raw("local a = 1\r\nlocal b = 2\nlocal c = 3\r\n")
