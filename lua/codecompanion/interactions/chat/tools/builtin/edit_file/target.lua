@@ -119,8 +119,11 @@ local UTF16_HIGH_SURROGATE = 0xd800
 local UTF16_LOW_SURROGATE = 0xdc00
 local UTF16_SURROGATE_UNITS = 0x400
 local BYTE_SIZE = 256
+local UTF16_CODE_UNIT_BYTES = 2
+local UTF32_CODE_POINT_BYTES = 4
 local UTF32_BYTE_3_DIVISOR = BYTE_SIZE ^ 2
 local UTF32_BYTE_4_DIVISOR = BYTE_SIZE ^ 3
+local UTF32_MAX_CODE_POINT = 0x10ffff
 
 ---@param opts { content: string, big_endian: boolean }
 ---@return string
@@ -368,6 +371,84 @@ local function is_valid_utf8(text)
   return true
 end
 
+---@param opts { text: string, index: number, big_endian: boolean }
+---@return number
+local function get_utf16_unit(opts)
+  local first_byte, second_byte = string.byte(opts.text, opts.index, opts.index + 1)
+  if opts.big_endian then
+    return first_byte * BYTE_SIZE + second_byte
+  end
+  return second_byte * BYTE_SIZE + first_byte
+end
+
+---@param opts { text: string, big_endian: boolean }
+---@return boolean
+local function is_valid_utf16(opts)
+  if #opts.text % UTF16_CODE_UNIT_BYTES ~= 0 then
+    return false
+  end
+  local byte_index = 1
+  while byte_index <= #opts.text do
+    local unit = get_utf16_unit({ text = opts.text, index = byte_index, big_endian = opts.big_endian })
+    local is_high_surrogate = unit >= UTF16_HIGH_SURROGATE and unit < UTF16_HIGH_SURROGATE + UTF16_SURROGATE_UNITS
+    local is_low_surrogate = unit >= UTF16_LOW_SURROGATE and unit < UTF16_LOW_SURROGATE + UTF16_SURROGATE_UNITS
+    if is_high_surrogate then
+      if byte_index + 3 > #opts.text then
+        return false
+      end
+      local low_unit = get_utf16_unit({ text = opts.text, index = byte_index + 2, big_endian = opts.big_endian })
+      if low_unit < UTF16_LOW_SURROGATE or low_unit >= UTF16_LOW_SURROGATE + UTF16_SURROGATE_UNITS then
+        return false
+      end
+      byte_index = byte_index + UTF16_CODE_UNIT_BYTES * 2
+    elseif is_low_surrogate then
+      return false
+    else
+      byte_index = byte_index + UTF16_CODE_UNIT_BYTES
+    end
+  end
+  return true
+end
+
+---@param opts { text: string, big_endian: boolean }
+---@return boolean
+local function is_valid_utf32(opts)
+  if #opts.text % UTF32_CODE_POINT_BYTES ~= 0 then
+    return false
+  end
+  local byte_index = 1
+  while byte_index <= #opts.text do
+    local b1, b2, b3, b4 = string.byte(opts.text, byte_index, byte_index + 3)
+    local codepoint
+    if opts.big_endian then
+      codepoint = (b1 * BYTE_SIZE + b2) * UTF32_BYTE_3_DIVISOR + b3 * BYTE_SIZE + b4
+    else
+      codepoint = (b4 * BYTE_SIZE + b3) * UTF32_BYTE_3_DIVISOR + b2 * BYTE_SIZE + b1
+    end
+    local is_surrogate = codepoint >= UTF16_HIGH_SURROGATE
+      and codepoint < UTF16_LOW_SURROGATE + UTF16_SURROGATE_UNITS
+    if codepoint > UTF32_MAX_CODE_POINT or is_surrogate then
+      return false
+    end
+    byte_index = byte_index + UTF32_CODE_POINT_BYTES
+  end
+  return true
+end
+
+---@param opts { encoding: string, text: string }
+---@return boolean
+local function is_valid_wide_encoding(opts)
+  local encoding = opts.encoding:lower()
+  local big_endian = encoding:sub(-2) ~= "le"
+  if encoding:match("^utf%-16") or encoding:match("^ucs%-2") then
+    return is_valid_utf16({ text = opts.text, big_endian = big_endian })
+  end
+  if encoding:match("^utf%-32") or encoding:match("^ucs%-4") then
+    return is_valid_utf32({ text = opts.text, big_endian = big_endian })
+  end
+  return false
+end
+
 ---@param text string
 ---@return boolean
 local function has_bom(text)
@@ -406,15 +487,17 @@ local function reload_stale_buffer(bufnr)
     or lower_encoding:match("^ucs%-2") ~= nil
     or lower_encoding:match("^ucs%-4") ~= nil
   local valid_utf8 = is_valid_utf8(on_disk)
-  local should_keep_encoding = is_wide_encoding
-    or (lower_encoding == "utf-8" and valid_utf8)
-    or (lower_encoding ~= "utf-8" and not valid_utf8)
+  local should_keep_encoding = (is_wide_encoding and is_valid_wide_encoding({ encoding = lower_encoding, text = on_disk }))
+    or (not is_wide_encoding and (lower_encoding == "utf-8") == valid_utf8)
   local reload_command = "silent edit!"
   if encoding ~= "" and not has_bom(on_disk) and should_keep_encoding then
     reload_command = "silent edit! ++enc=" .. vim.fn.fnameescape(encoding)
   end
   if vim.bo[bufnr].fileformat == "mac" and on_disk:find("\r", 1, true) and not on_disk:find("\n", 1, true) then
     reload_command = reload_command .. " ++ff=mac"
+  end
+  if vim.bo[bufnr].fileformat == "dos" and on_disk:find("\r\n", 1, true) then
+    reload_command = reload_command .. " ++ff=dos"
   end
 
   local reloaded, reload_err = pcall(api.nvim_buf_call, bufnr, function()

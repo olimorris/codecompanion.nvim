@@ -214,6 +214,46 @@ T["Edit File"]["keeps a UTF-16LE encoding when reloading a BOM-less changed file
   h.eq("utf-16le", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
 end
 
+T["Edit File"]["falls back from UTF-16LE when the changed bytes are invalid for it"] = function()
+  local output = child.lua([[
+    vim.o.fileencodings = "ucs-bom,utf-8,latin1"
+    local function encode_ascii(text)
+      local bytes = {}
+      for index = 1, #text do
+        bytes[#bytes + 1] = text:sub(index, index) .. "\0"
+      end
+      return table.concat(bytes)
+    end
+    _G.write_raw(encode_ascii("local x = 1\n"))
+    vim.cmd("edit ++enc=utf-16le " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = 'é'\n")
+    return _G.run_edit({ old_string = "local x = 'é'", new_string = "local x = 'ü'" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq("local x = '\195\188'\n", child.lua_get("_G.read_raw()"))
+  h.eq("utf-8", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileencoding"))
+end
+
+T["Edit File"]["keeps a selected DOS file format when reloading a CRLF changed file"] = function()
+  local output = child.lua([[
+    vim.o.fileformats = "unix"
+    _G.write_raw("local x = 1\r\nlocal y = 2\r\n")
+    vim.cmd("edit ++ff=dos " .. vim.fn.fnameescape(_G.TEST_FILE))
+    _G.write_raw("local x = 1\r\nlocal y = 2\r\nlocal z = 3\r\n")
+    _G.reloads = 0
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      callback = function()
+        _G.reloads = _G.reloads + 1
+      end,
+    })
+    return _G.run_edit({ old_string = "local y = 2\nlocal z = 3", new_string = "local y = 20\nlocal z = 30" })
+  ]])
+  h.expect_contains("Edited", output)
+  h.eq(1, child.lua_get("_G.reloads"))
+  h.eq("local x = 1\r\nlocal y = 20\r\nlocal z = 30\r\n", child.lua_get("_G.read_raw()"))
+  h.eq("dos", child.lua_get("vim.bo[vim.fn.bufnr(_G.TEST_FILE)].fileformat"))
+end
+
 T["Edit File"]["keeps a UCS-2LE encoding when reloading a BOM-less changed file"] = function()
   local output = child.lua([[
     vim.o.fileencodings = "ucs-bom,utf-8,latin1"
