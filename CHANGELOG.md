@@ -1,5 +1,12 @@
 # Changelog
 
+## [20.7.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.6.0...v20.7.0) (2026-12-22)
+
+
+### Features
+
+* improve code comments across the plugin ([#3576](https://github.com/olimorris/codecompanion.nvim/issues/3576)) ([652e358](https://github.com/olimorris/codecompanion.nvim/commit/652e3584987ba559151b36c359e1bc918e46541f))
+
 ## [20.6.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.5.0...v20.6.0) (2026-12-13)
 
 
