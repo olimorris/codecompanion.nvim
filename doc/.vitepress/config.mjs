@@ -102,8 +102,8 @@ const umamiScript = [
   "script",
   {
     defer: "true",
-    src: "https://cloud.umami.is/script.js",
-    "data-website-id": "6fb6c149-1aba-4531-b613-7fc54d42191a",
+    src: "https://stats.olimorris.dev/script.js",
+    "data-website-id": "bd6f6b18-0ba4-423c-9593-7cc8f4c0b9e3",
   },
 ];
 const headers = inProd ? [...baseHeaders, umamiScript] : baseHeaders;
