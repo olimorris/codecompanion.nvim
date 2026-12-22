@@ -13815,7 +13815,7 @@ BEST PRACTICES ~
 - **Documentation** - cover installation, every option and some usage examples
 
 
-BUILDING OUTSIDE ~
+BEYOND EXTENSIONS ~
 
 An extension only runs inside CodeCompanion. To build a separate plugin that
 talks to LLMs or agents, try AgentSDK.nvim, a Lua library for Neovim plugin

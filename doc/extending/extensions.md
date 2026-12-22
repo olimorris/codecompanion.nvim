@@ -163,7 +163,7 @@ The second argument is the extension table itself, not a `callback`. Its `setup`
 - **Integration** - follow CodeCompanion's patterns for keymaps, slash commands and tools, and handle errors with `pcall`
 - **Documentation** - cover installation, every option and some usage examples
 
-## Building Outside CodeCompanion
+## Beyond Extensions
 
 An extension only runs inside CodeCompanion. To build a separate plugin that talks to LLMs or agents, try [AgentSDK.nvim, a Lua library for Neovim plugin authors](https://agentsdk.olimorris.dev). It connects your plugin to LLMs over HTTP and to agents over ACP, and handles streaming, history, credentials and MCP. AgentSDK.nvim is in beta, so its API will change before 1.0, and it needs Neovim 0.13 or later.
 
