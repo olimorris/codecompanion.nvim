@@ -104,6 +104,7 @@ const umamiScript = [
     defer: "true",
     src: "https://stats.olimorris.dev/script.js",
     "data-website-id": "bd6f6b18-0ba4-423c-9593-7cc8f4c0b9e3",
+    "data-domains": new URL(siteUrl).hostname,
   },
 ];
 const headers = inProd ? [...baseHeaders, umamiScript] : baseHeaders;
