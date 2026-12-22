@@ -121,6 +121,10 @@ For this purpose, I have included a [minimal.lua](https://github.com/olimorris/c
 
 I am open to contributions but they will be implemented at my discretion. Feel free to open up a discussion before embarking on a PR and please read the [CONTRIBUTING.md](CONTRIBUTING.md) guide.
 
+## :link: Related Projects
+
+- [Connect your own Neovim plugin to LLMs and agents](https://agentsdk.olimorris.dev) with AgentSDK.nvim, my Lua library for plugin authors
+
 ## :clap: Acknowledgements
 
 - [Steven Arcangeli](https://github.com/stevearc) for his genius creation of the chat buffer and his feedback early on

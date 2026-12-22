@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 20
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 22
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*
@@ -13815,6 +13815,20 @@ BEST PRACTICES ~
 - **Documentation** - cover installation, every option and some usage examples
 
 
+BUILDING OUTSIDE ~
+
+An extension only runs inside CodeCompanion. To build a separate plugin that
+talks to LLMs or agents, try AgentSDK.nvim, a Lua library for Neovim plugin
+authors <https://agentsdk.olimorris.dev>. It connects your plugin to LLMs over
+HTTP and to agents over ACP, and handles streaming, history, credentials and
+MCP. AgentSDK.nvim is in beta, so its API will change before 1.0, and it needs
+Neovim 0.13 or later.
+
+To see how the pieces fit together, build a Neovim chat plugin with
+AgentSDK.nvim <https://agentsdk.olimorris.dev/walkthroughs/chat-plugin> in 104
+lines of Lua.
+
+
 EXTENDING WITH RULES PARSERS*codecompanion-extending-extending-with-rules-parsers*
 
 A `parser` processes the contents of a |codecompanion-configuration-rules| file
@@ -15657,6 +15671,10 @@ STATE MANAGEMENT
 HTTP adapters are stateless and send the full conversation with every request.
 ACP agents are stateful: the agent holds the conversation, so CodeCompanion
 only sends new messages with each prompt and tracks the session ID throughout.
+
+If you're writing your own plugin and want to support both, AgentSDK.nvim is a
+Lua library for that. Its docs explain how HTTP and ACP fit behind one API
+<https://agentsdk.olimorris.dev/transports>.
 
 
 FILES AND BUFFERS

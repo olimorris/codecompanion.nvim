@@ -51,6 +51,8 @@ An embedded resource from an agent is shown as its text, or its URI if it has no
 
 HTTP adapters are stateless and send the full conversation with every request. ACP agents are stateful: the agent holds the conversation, so CodeCompanion only sends new messages with each prompt and tracks the session ID throughout.
 
+If you're writing your own plugin and want to support both, AgentSDK.nvim is a Lua library for that. Its docs explain [how HTTP and ACP fit behind one API](https://agentsdk.olimorris.dev/transports).
+
 ### Files and Buffers
 
 A file or buffer shared with an agent is sent as its path, not its content, and the agent reads it itself. This avoids the `<attachment>` tags that CodeCompanion uses for HTTP adapters.
