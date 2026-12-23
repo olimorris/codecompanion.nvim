@@ -1,10 +1,79 @@
 local adapters = require("codecompanion.adapters")
 local client = require("codecompanion.http")
 local config = require("codecompanion.config")
+local files = require("codecompanion.utils.files")
 local log = require("codecompanion.utils.log")
 local markdown = require("codecompanion.utils.markdown")
+local net = require("codecompanion.utils.net")
 
 local fmt = string.format
+
+---Send the fetch_webpage request through the tool's adapter
+---@param opts { adapter: CodeCompanion.HTTPAdapter, url: string }
+---@param cb fun(msg: table)
+---@return nil
+local function fetch_via_adapter(opts, cb)
+  client
+    .new({
+      adapter = opts.adapter,
+    })
+    :request({ messages = {}, tools = nil }, {
+      callback = function(err, data)
+        if err then
+          log:error("[Fetch Webpage Tool] Error fetching `%s`: %s", opts.url, err)
+          return cb({ status = "error", data = fmt("Error fetching `%s`\n%s", opts.url, err) })
+        end
+
+        if data then
+          local output = opts.adapter.methods.tools.fetch_webpage.callback(opts.adapter, data)
+          if output.status == "error" then
+            log:error("[Fetch Webpage Tool] Error processing data for `%s`: %s", opts.url, output.content)
+            return cb({ status = "error", data = fmt("Error processing `%s`\n%s", opts.url, output.content) })
+          end
+
+          return cb({ status = "success", data = output.content })
+        end
+      end,
+    })
+end
+
+---Reject a URL, telling the user how to fetch from it anyway
+---@param opts { url: string, reason: string }
+---@param cb fun(msg: table)
+---@return nil
+local function refuse(opts, cb)
+  log:error("[Fetch Webpage Tool] Refusing to fetch `%s`: %s", opts.url, opts.reason)
+  return cb({
+    status = "error",
+    data = fmt(
+      "Refusing to fetch `%s`: %s. Set `allow_private_hosts` in the tool opts to fetch from it anyway",
+      opts.url,
+      opts.reason
+    ),
+  })
+end
+
+---Download the page on vetted, pinned connections, then have the adapter convert the file
+---@param opts { adapter: CodeCompanion.HTTPAdapter, methods: table, url: string }
+---@param cb fun(msg: table)
+---@return nil
+local function fetch_pinned(opts, cb)
+  net.fetch({ url = opts.url }, function(result)
+    if result.status == "refused" then
+      return refuse({ url = opts.url, reason = result.reason }, cb)
+    end
+    if result.status ~= "success" then
+      log:error("[Fetch Webpage Tool] Error fetching `%s`: %s", opts.url, result.reason)
+      return cb({ status = "error", data = fmt("Error fetching `%s`\n%s", opts.url, result.reason) })
+    end
+
+    opts.methods.setup(opts.adapter, { url = result.path })
+    return fetch_via_adapter({ adapter = opts.adapter, url = opts.url }, function(msg)
+      files.delete(result.path)
+      cb(msg)
+    end)
+  end)
+end
 
 ---@class CodeCompanion.Tool.FetchWebpage: CodeCompanion.Tools.Tool
 return {
@@ -18,10 +87,10 @@ return {
     ---@return nil
     function(self, args, opts)
       local cb = opts.output_cb
-      local opts = self.tool.opts
+      local tool_opts = self.tool.opts
       local url = args.url
 
-      if not opts or not opts.adapter then
+      if not tool_opts or not tool_opts.adapter then
         log:error("[Fetch Webpage Tool] No adapter set for `fetch_webpage`")
         return cb({ status = "error", data = "No adapter for `fetch_webpage`" })
       end
@@ -36,35 +105,32 @@ return {
 
       local tool_adapter = config.interactions.chat.tools.fetch_webpage.opts.adapter
       local adapter = vim.deepcopy(adapters.resolve(tool_adapter))
-      adapter.methods.tools.fetch_webpage.setup(adapter, args)
+      local tool_methods = adapter.methods.tools.fetch_webpage
 
-      if not url:match("^https?://") then
+      local host = net.extract_host(url)
+      if not host then
         log:error("[Fetch Webpage Tool] Invalid URL: `%s`", url)
         return cb({ status = "error", data = fmt("Invalid URL: `%s`", url) })
       end
 
-      client
-        .new({
-          adapter = adapter,
-        })
-        :request({ messages = {}, tools = nil }, {
-          callback = function(err, data)
-            if err then
-              log:error("[Fetch Webpage Tool] Error fetching `%s`: %s", url, err)
-              return cb({ status = "error", data = fmt("Error fetching `%s`\n%s", url, err) })
-            end
+      if tool_opts.allow_private_hosts then
+        tool_methods.setup(adapter, args)
+        return fetch_via_adapter({ adapter = adapter, url = url }, cb)
+      end
 
-            if data then
-              local output = adapter.methods.tools.fetch_webpage.callback(adapter, data)
-              if output.status == "error" then
-                log:error("[Fetch Webpage Tool] Error processing data for `%s`: %s", url, output.content)
-                return cb({ status = "error", data = fmt("Error processing `%s`\n%s", url, output.content) })
-              end
+      if tool_methods.converts_local_file then
+        return fetch_pinned({ adapter = adapter, methods = tool_methods, url = url }, cb)
+      end
 
-              return cb({ status = "success", data = output.content })
-            end
-          end,
-        })
+      -- Remote adapters like jina fetch on their own servers, so only the URL as given is checked
+      net.check_host(host, function(result)
+        if not result.allowed then
+          return refuse({ url = url, reason = result.reason }, cb)
+        end
+
+        tool_methods.setup(adapter, args)
+        return fetch_via_adapter({ adapter = adapter, url = url }, cb)
+      end)
     end,
   },
   schema = {
