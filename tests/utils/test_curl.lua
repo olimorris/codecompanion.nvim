@@ -155,6 +155,25 @@ T["Curl"]["follows a redirect and reports the FINAL status"] = function()
   h.eq(vim.tbl_contains(response.headers, "Content-Type: application/json"), true)
 end
 
+T["Curl"]["reports a redirect without following it when location is false"] = function()
+  local response = curl.get_sync({ url = base_url .. "/redirect", location = false })
+
+  h.eq(response.status, 302)
+  h.eq(response.body, "")
+  h.eq(vim.tbl_contains(response.headers, "Location: /json"), true)
+end
+
+T["Curl"]["connects to a pinned address instead of resolving the host"] = function()
+  local port = server:getsockname().port
+  local response = curl.get_sync({
+    url = "http://pinned.example:" .. port .. "/json",
+    raw = { "--resolve", "pinned.example:" .. port .. ":127.0.0.1", "--noproxy", "*" },
+  })
+
+  h.eq(response.status, 200)
+  h.eq(response.body, '{"ok":true}')
+end
+
 T["Curl"]["streams lines split across network writes"] = function()
   local outcome = request_async({ url = base_url .. "/stream", raw = { "--no-buffer" } })
   wait_for(outcome)

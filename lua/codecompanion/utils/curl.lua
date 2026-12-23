@@ -12,6 +12,7 @@ local M = {}
 ---@field compressed? boolean
 ---@field headers? table<string, string>
 ---@field insecure? boolean
+---@field location? boolean Whether to follow redirects, which is on unless this is false
 ---@field method? "GET"|"POST"
 ---@field on_error? fun(err: CodeCompanion.Curl.Error)
 ---@field output? string
@@ -44,7 +45,11 @@ local M = {}
 ---@param request CodeCompanion.Curl.Request
 ---@return string[]
 local function build_args(request)
-  local args = { "curl", "-sSL", "--dump-header", request.headers_file, "--request", request.method }
+  local args = { "curl", "-sS", "--dump-header", request.headers_file, "--request", request.method }
+
+  if request.location ~= false then
+    table.insert(args, "-L")
+  end
 
   if request.compressed then
     table.insert(args, "--compressed")
