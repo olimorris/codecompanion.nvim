@@ -29,6 +29,12 @@ require("codecompanion").setup({
           resume_args = { "resume", "--last" },
           description = "OpenAI Codex CLI",
         },
+        grok = {
+          cmd = "grok",
+          args = {},
+          resume_args = { "--continue" },
+          description = "Grok Build",
+        },
       },
     },
   },
@@ -48,6 +54,8 @@ To start an agent other than the default:
 ```
 :CodeCompanionCLI agent=codex <prompt>
 ```
+
+With [Grok Build](https://x.ai/cli) installed, start a new session with `:CodeCompanionCLI agent=grok`. To resume the most recent session in the current working directory, run `:CodeCompanionCLI Resume agent=grok`.
 
 ## Hooks
 
