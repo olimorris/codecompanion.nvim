@@ -22,6 +22,12 @@ T["YAML utils"] = new_set()
 
 T["YAML utils"]["decode"] = new_set()
 
+T["YAML utils"]["decode"]["reads a flow mapping as a table"] = function()
+  local decoded = decode('provider: {"order": ["anthropic", "openai"], "allow_fallbacks": false}')
+
+  h.eq({ order = { "anthropic", "openai" }, allow_fallbacks = false }, decoded.provider)
+end
+
 T["YAML utils"]["decode"]["folds a > block scalar into one line per paragraph"] = function()
   local decoded = decode("description: >\n  Fill and inspect\n  PDF forms.\n\n  Use for forms.\nname: pdf")
 

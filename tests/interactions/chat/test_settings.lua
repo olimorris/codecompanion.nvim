@@ -28,6 +28,30 @@ T = new_set({
 
 T["Settings"] = new_set()
 
+T["Settings"]["opens the chat with list and map settings and reads them back"] = function()
+  local settings = child.lua([[
+    h.teardown_chat_buffer()
+    _G.chat, _ = h.setup_chat_buffer({
+      display = { chat = { show_settings = true } },
+      adapters = {
+        http = {
+          test_adapter = {
+            schema = {
+              stop_sequences = { type = "list", subtype = { type = "string" }, default = { "END", "STOP" } },
+              provider = { type = "map", default = { order = { "anthropic" } } },
+            },
+          },
+        },
+      },
+    })
+    local parser = require("codecompanion.interactions.chat.parser")
+    return parser.settings(_G.chat.bufnr, _G.chat.parsers.yaml, _G.chat.adapter)
+  ]])
+
+  h.eq({ "END", "STOP" }, settings.stop_sequences)
+  h.eq({ order = { "anthropic" } }, settings.provider)
+end
+
 T["Settings"]["Are rendered correctly"] = function()
   -- TODO: Workout why this is failing on nightly in GitHub
   -- h.expect_screenshot(child.get_screenshot())
