@@ -1,7 +1,5 @@
 local M = {}
 
-local islist = vim.islist or vim.tbl_islist
-
 ---@param data any
 ---@return string
 M.encode = function(data)
@@ -23,25 +21,8 @@ M.encode = function(data)
       return data
     end
   elseif dt == "table" then
-    local lines = {}
-    if islist(data) then
-      if vim.tbl_isempty(data) then
-        return "[]"
-      else
-        for _, v in ipairs(data) do
-          table.insert(lines, string.format("- %s", M.encode(v)))
-        end
-      end
-    else
-      if vim.tbl_isempty(data) then
-        return "{}"
-      else
-        for k, v in pairs(data) do
-          table.insert(lines, string.format("%s: %s", k, M.encode(v)))
-        end
-      end
-    end
-    return table.concat(lines, "\n")
+    -- Flow style keeps a list or map setting on the one line the chat buffer gives it
+    return vim.json.encode(data)
   else
     error(string.format("Cannot encode type '%s' to yaml", dt))
   end
@@ -131,6 +112,14 @@ local function decode(source, node)
         __ts_node = node,
       },
     })
+  elseif nt == "flow_mapping" then
+    local result = {}
+    for child in node:iter_children() do
+      if child:type() == "flow_pair" then
+        result[decode(source, child:named_child(0))] = decode(source, child:named_child(1))
+      end
+    end
+    return result
   elseif nt == "flow_sequence" or nt == "block_sequence" then
     local ret = {}
     for child in node:iter_children() do
