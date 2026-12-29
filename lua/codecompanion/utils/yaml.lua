@@ -12,7 +12,7 @@ M.encode = function(data)
     if data % 1 == 0 then
       return string.format("%d", data)
     else
-      return string.format("%.1f", data)
+      return tostring(data)
     end
   elseif dt == "boolean" then
     return string.format("%s", data)

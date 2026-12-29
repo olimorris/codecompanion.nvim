@@ -47,4 +47,13 @@ T["YAML utils"]["decode"]["strips the final newline of a >- block scalar"] = fun
   h.eq("Fill and inspect PDF forms", decoded.description)
 end
 
+T["YAML utils"]["encode"] = new_set()
+
+T["YAML utils"]["encode"]["keeps every decimal place of a float"] = function()
+  local encoded = child.lua("return require('codecompanion.utils.yaml').encode(...)", { { temperature = 0.25 } })
+
+  h.eq("temperature: 0.25", encoded)
+  h.eq(0.25, decode(encoded).temperature)
+end
+
 return T
