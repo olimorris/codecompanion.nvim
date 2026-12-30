@@ -343,4 +343,19 @@ T["Files utils"]["scan_dir"]["walks a symlinked directory with `follow`"] = func
   h.eq({ vim.fs.joinpath(test_dir, "root", "linked", "SKILL.md") }, found)
 end
 
+T["Files utils"]["delete"] = new_set()
+
+T["Files utils"]["delete"]["DOES NOT delete inside a symlinked directory"] = function()
+  local target = vim.fs.joinpath(test_dir, "target")
+  vim.fn.mkdir(target, "p")
+  vim.fn.writefile({}, vim.fs.joinpath(target, "keep.md"))
+  local dir = vim.fs.joinpath(test_dir, "dir")
+  vim.fn.mkdir(dir, "p")
+  vim.uv.fs_symlink(target, vim.fs.joinpath(dir, "linked"))
+
+  h.eq(true, files.delete(dir))
+  h.eq(nil, vim.uv.fs_lstat(dir))
+  h.eq(1, vim.fn.filereadable(vim.fs.joinpath(target, "keep.md")))
+end
+
 return T
