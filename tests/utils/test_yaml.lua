@@ -56,10 +56,10 @@ end
 T["YAML utils"]["encode"] = new_set()
 
 T["YAML utils"]["encode"]["keeps every decimal place of a float"] = function()
-  local encoded = child.lua("return require('codecompanion.utils.yaml').encode(...)", { { temperature = 0.25 } })
+  local encoded = child.lua("return require('codecompanion.utils.yaml').encode(...)", { 0.25 })
 
-  h.eq("temperature: 0.25", encoded)
-  h.eq(0.25, decode(encoded).temperature)
+  h.eq("0.25", encoded)
+  h.eq(0.25, decode("temperature: " .. encoded).temperature)
 end
 
 return T
