@@ -141,7 +141,7 @@ end
 ---@param in_flight CodeCompanion.ACP.Connection.InFlight
 ---@return boolean success
 function Connection:_await_in_flight(in_flight)
-  if coroutine.running() then
+  if coroutine.isyieldable() then
     return async.wait(function(callback)
       table.insert(in_flight.callbacks, callback)
     end)
@@ -665,7 +665,7 @@ function Connection:send_rpc_request(opts)
   end
 
   -- Async path: yield and let store_rpc_response resume us
-  if coroutine.running() then
+  if coroutine.isyieldable() then
     return async.wait(function(callback)
       self._pending_callbacks[id] = callback
       if opts.timeout then
