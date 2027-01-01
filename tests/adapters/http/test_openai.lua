@@ -294,6 +294,49 @@ T["Responses"]["build_messages"]["only PDFs are converted into document blocks"]
   h.eq("somefakebase64encoding", result.input[1].content)
 end
 
+T["Responses"]["build_messages"]["drops documents without dropping the other messages"] = function()
+  adapter.opts.documents = false
+
+  local messages = {
+    {
+      content = "Summarise this report",
+      role = "user",
+    },
+    {
+      content = "somefakebase64encoding",
+      role = "user",
+      context = {
+        id = "<file>report.pdf</file>",
+        mimetype = "application/pdf",
+        path = "report.pdf",
+      },
+      _meta = {
+        tag = tags.DOCUMENT,
+        filetype = "pdf",
+      },
+    },
+    {
+      content = "Focus on the conclusion",
+      role = "user",
+    },
+  }
+
+  local expected = {
+    input = {
+      {
+        content = "Summarise this report",
+        role = "user",
+      },
+      {
+        content = "Focus on the conclusion",
+        role = "user",
+      },
+    },
+  }
+
+  h.eq(expected, adapter.handlers.request.build_messages(adapter, { messages = messages }))
+end
+
 T["Responses"]["build_messages"]["format tool calls"] = function()
   local messages = {
     {
