@@ -1,5 +1,15 @@
 # Changelog
 
+## [20.7.1](https://github.com/olimorris/codecompanion.nvim/compare/v20.7.0...v20.7.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **adapters:** keep the rest of the input when a PDF is dropped in `openai` ([#3595](https://github.com/olimorris/codecompanion.nvim/issues/3595)) ([0bbafcd](https://github.com/olimorris/codecompanion.nvim/commit/0bbafcddec7134392fed2d71df0af4e70cd8b72d))
+* **chat:** keep every decimal place of float settings ([#3590](https://github.com/olimorris/codecompanion.nvim/issues/3590)) ([3d9e147](https://github.com/olimorris/codecompanion.nvim/commit/3d9e14744a3edb6700dbe98bd59e6e96cd234a36))
+* **chat:** keep list and map settings on one line ([#3589](https://github.com/olimorris/codecompanion.nvim/issues/3589)) ([ea6d367](https://github.com/olimorris/codecompanion.nvim/commit/ea6d36718200f227aa97a95d07e1b6f04ad8b341))
+* **ollama:** drop images when the model has no vision ([#3596](https://github.com/olimorris/codecompanion.nvim/issues/3596)) ([4ac0ae1](https://github.com/olimorris/codecompanion.nvim/commit/4ac0ae1776ad2bacaccc5c1be2b8be3b814b3246))
+
 ## [20.7.0](https://github.com/olimorris/codecompanion.nvim/compare/v20.6.0...v20.7.0) (2026-12-22)
 
 
