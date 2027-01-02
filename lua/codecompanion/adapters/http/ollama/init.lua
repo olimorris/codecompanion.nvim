@@ -111,6 +111,8 @@ return {
             if self.opts and self.opts.vision then
               table.insert(m.images, m.content)
               m.content = nil
+            else
+              return nil
             end
           end
 
