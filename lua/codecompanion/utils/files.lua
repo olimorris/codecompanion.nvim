@@ -74,7 +74,7 @@ end
 ---@param path string The file or directory path to delete
 ---@return boolean success, string? error_message
 function M.delete(path)
-  local stat = uv.fs_stat(path)
+  local stat = uv.fs_lstat(path)
   if not stat then
     return false, fmt("Path does not exist: %s", path)
   end
