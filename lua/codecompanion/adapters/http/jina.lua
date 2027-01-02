@@ -72,6 +72,7 @@ return {
     },
     tools = {
       fetch_webpage = {
+        -- The remote service fetches the URL itself, so the tool checks only the host of the URL it is given
         ---Setup the adapter for the fetch webpage tool
         ---@param self CodeCompanion.HTTPAdapter
         ---@param data table The data from the LLM's tool call

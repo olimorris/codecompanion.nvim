@@ -253,6 +253,7 @@ The user is working on a %s machine. Please respond with system specific command
           description = "Fetches content from a webpage",
           opts = {
             adapter = "markitdown", -- jina, markitdown
+            allow_private_hosts = false, -- Fetch from loopback, link-local and RFC1918 addresses?
           },
         },
         ["file_search"] = {

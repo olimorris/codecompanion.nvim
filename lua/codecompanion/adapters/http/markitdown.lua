@@ -80,6 +80,9 @@ return {
     },
     tools = {
       fetch_webpage = {
+        -- setup can take a local file path in place of the URL, so the tool downloads on pinned connections
+        converts_local_file = true,
+
         ---Setup the adapter for the fetch webpage tool
         ---@param self CodeCompanion.HTTPAdapter
         ---@param data table The data from the LLM's tool call

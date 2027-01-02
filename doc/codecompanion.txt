@@ -1,4 +1,4 @@
-*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 22
+*codecompanion.txt*        For NVIM v0.12        Last change: 2026 December 23
 
 ==============================================================================
 Table of Contents                            *codecompanion-table-of-contents*
@@ -4321,6 +4321,28 @@ adapter:
     Use @{fetch_webpage} to tell me what the latest version on neovim.io is
 <
 
+The LLM picks the URL, so the host is resolved before any request and loopback,
+link-local (including cloud metadata), RFC1918 and IPv6 unique local addresses
+are refused, as are hosts that don't resolve. This stops a model under prompt
+injection from reading an internal endpoint into its context. To fetch from a
+private address anyway:
+
+>lua
+    require("codecompanion").setup({
+      interactions = {
+        chat = {
+          tools = {
+            ["fetch_webpage"] = {
+              opts = {
+                allow_private_hosts = true,
+              },
+            },
+          },
+        },
+      },
+    })
+<
+
   -----------------------------------------------------------------------
   Option                  Default                 Description
   ----------------------- ----------------------- -----------------------
@@ -4329,7 +4351,19 @@ adapter:
                                                   the page. Can be
                                                   "markitdown" or "jina"
 
+  allow_private_hosts     false                   Fetch from loopback,
+                                                  link-local, RFC1918 and
+                                                  IPv6 unique local
+                                                  addresses
   -----------------------------------------------------------------------
+Adapters that convert a local file (markitdown, the default) are handed a copy
+the tool has downloaded itself. The tool follows redirects by hand, vetting the
+host of every hop, and pins each connection to the addresses it vetted so the
+host cannot be re-resolved to a private one. Remote adapters like jina pass the
+URL to their own service, which fetches it outside your machine: only the host
+of the URL as given is checked, and the service can follow redirects that are
+not visible here.
+
 
 FILE_SEARCH
 
