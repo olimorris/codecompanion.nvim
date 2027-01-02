@@ -196,6 +196,45 @@ T["Ollama adapter"]["Streaming"]["can form messages with images"] = function()
   h.eq(expected, adapter.handlers.form_messages(adapter, messages).messages)
 end
 
+T["Ollama adapter"]["Streaming"]["removes images if the model does not support vision"] = function()
+  adapter.opts.vision = false
+
+  local messages = {
+    {
+      content = "What is this an image of?",
+      role = "user",
+    },
+    {
+      content = "somefakebase64encoding",
+      role = "user",
+      context = {
+        id = "<image>image.jpg</image>",
+        mimetype = "image/jpg",
+      },
+      _meta = {
+        tag = tags.IMAGE,
+      },
+    },
+    {
+      content = "It looks like a boardwalk",
+      role = "assistant",
+    },
+  }
+
+  local expected = {
+    {
+      content = "What is this an image of?",
+      role = "user",
+    },
+    {
+      content = "It looks like a boardwalk",
+      role = "assistant",
+    },
+  }
+
+  h.eq(expected, adapter.handlers.form_messages(adapter, messages).messages)
+end
+
 T["Ollama adapter"]["Streaming"]["can process tools"] = function()
   local tools = {}
   local lines = vim.fn.readfile("tests/adapters/http/stubs/ollama_tools_streaming.txt")
